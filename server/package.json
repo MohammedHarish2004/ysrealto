@@ -1,0 +1,19 @@
+{
+  "name": "ys-realto-managing-system-server",
+  "version": "1.0.0",
+  "description": "Backend API for Y's Realto Managing System",
+  "type": "module",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "node --watch app.js",
+    "test": "node test-phase1.js",
+    "migrate": "node database/migrate.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "sqlite3": "^6.0.1"
+  }
+}
