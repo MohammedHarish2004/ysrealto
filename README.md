@@ -1,4 +1,4 @@
-# Y's Realto Managing System
+# Y's rialto Managing System
 
 A modern, simplified Zoho Books-style rental invoice and payment management application designed for managing property co-owners, corporate & individual tenants, monthly rental invoices, payments, TDS deductions, receipts, emails, reports, and database backups.
 
@@ -28,7 +28,7 @@ A modern, simplified Zoho Books-style rental invoice and payment management appl
 | Phase | Module | Scope | Status |
 | :--- | :--- | :--- | :--- |
 | **Phase 1** | **Project Setup & Dashboard** | Full layout, responsive dark navy sidebar, database schema, SQLite migrations, live Dashboard connected to real SQLite queries, 9 metric cards, 4 summary sections. | **COMPLETED & TESTED** |
-| **Phase 2** | **Master Data** | Owners with bank & international routing details, Line Items catalog, Customer line items with live equal distribution preview among active owners. | *Pending Approval* |
+| **Phase 2** | **Master Data** | Owners with single bank details text area, Line Items catalog, Customer line items with live equal distribution preview among active owners, permanent base invoice numbers (301, 302), and Master Activity Logs. | **COMPLETED & TESTED** |
 | **Phase 3** | **Invoices** | Permanent invoice numbering (e.g., `301-P`, `301-S`), monthly cron & manual generation, PDF generation matching Y's Rialto format, regeneration logs. | *Pending Approval* |
 | **Phase 4** | **Payments & Receipts** | Recording full/partial payments, TDS deduction tracking, sequential receipts, receipt PDF generation, balance calculation. | *Pending Approval* |
 | **Phase 5** | **Email Management** | Nodemailer integration, bulk invoice PDF attachments, preview/confirmation before dispatch, delivery logs. | *Pending Approval* |
@@ -40,7 +40,7 @@ A modern, simplified Zoho Books-style rental invoice and payment management appl
 ## 3. Project Structure
 
 ```
-Y-Realto-Managing-System/
+Y-rialto-Managing-System/
 ├── client/
 │   ├── public/
 │   │   └── logo.jpg               # Y's Rialto official brand logo
@@ -83,7 +83,7 @@ Y-Realto-Managing-System/
 │   │   ├── migrate.js             # Automated migration runner
 │   │   ├── migrations/
 │   │   │   └── 001_initial_schema.sql # 17 required tables & indexes
-│   │   └── ys_realto.db           # SQLite database file
+│   │   └── ys_rialto.db           # SQLite database file
 │   ├── routes/
 │   │   ├── dashboardRoutes.js     # /api/dashboard/stats
 │   │   └── index.js               # Health check and mounted routes
@@ -128,7 +128,7 @@ Migrations run automatically when the Express server starts, or you can run them
 ```bash
 npm run migrate
 ```
-This initializes all 17 tables and indexes in `server/database/ys_realto.db`:
+This initializes all 17 tables and indexes in `server/database/ys_rialto.db`:
 - `owners`, `customers`, `line_items`, `customer_line_items`, `customer_invoice_numbers`
 - `invoices`, `invoice_items`, `payments`, `settings`, `email_logs`, `invoice_sequences`
 - `backup_logs`, `customer_activity_logs`, `invoice_pdf_logs`, `receipt_pdf_logs`, `activity_logs`, `monthly_generation_logs`

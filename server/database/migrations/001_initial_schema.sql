@@ -1,4 +1,4 @@
--- Y's Realto Managing System Initial Schema (Simplified)
+-- Y's rialto Managing System Initial Schema (Simplified)
 
 -- 1. Owners Table
 -- Bank details simplified into a single comprehensive text area
@@ -219,12 +219,12 @@ CREATE INDEX IF NOT EXISTS idx_payments_date ON payments(payment_date);
 CREATE INDEX IF NOT EXISTS idx_cust_lines_customer ON customer_line_items(customer_id);
 
 -- Insert default system settings if they do not exist
-INSERT OR IGNORE INTO settings (key, value) VALUES ('app_name', 'Y''s Realto Managing System');
+INSERT OR IGNORE INTO settings (key, value) VALUES ('app_name', 'Y''s rialto Managing System');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('currency', 'INR');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('currency_symbol', '₹');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('starting_invoice_number', '301');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('starting_receipt_number', '1');
-INSERT OR IGNORE INTO settings (key, value) VALUES ('default_recipient_email', 'rental@ysrealto.com');
+INSERT OR IGNORE INTO settings (key, value) VALUES ('default_recipient_email', 'rental@ysrialto.com');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('invoice_day_of_month', '24');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('due_day_of_month', '10');
 INSERT OR IGNORE INTO invoice_sequences (sequence_key, current_value) VALUES ('invoice_number', 300);

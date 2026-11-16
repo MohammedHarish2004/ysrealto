@@ -1,5 +1,5 @@
 /**
- * Currency utilities for Y's Realto Managing System
+ * Currency utilities for Y's rialto Managing System
  * Indian Rupees (INR - ₹) with integer paise precision
  */
 

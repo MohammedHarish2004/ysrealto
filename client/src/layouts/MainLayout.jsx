@@ -34,21 +34,21 @@ const navigationItems = [
     path: '/owners',
     icon: Users,
     phase: 'Phase 2',
-    isCurrent: false,
+    isCurrent: true,
   },
   {
     name: 'Line Items',
     path: '/line-items',
     icon: ListChecks,
     phase: 'Phase 2',
-    isCurrent: false,
+    isCurrent: true,
   },
   {
     name: 'Customers',
     path: '/customers',
     icon: Building2,
     phase: 'Phase 2',
-    isCurrent: false,
+    isCurrent: true,
   },
   {
     name: 'Invoices',
@@ -75,8 +75,8 @@ const navigationItems = [
     name: 'Master Logs',
     path: '/logs',
     icon: ScrollText,
-    phase: 'Phase 2+',
-    isCurrent: false,
+    phase: 'Phase 2',
+    isCurrent: true,
   },
   {
     name: 'Settings',
@@ -109,7 +109,7 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
     };
 
     checkDbHealth();
-    const interval = setInterval(checkDbHealth, 30000); // Check every 30s
+    const interval = setInterval(checkDbHealth, 30000);
     return () => {
       isMounted = false;
       clearInterval(interval);
@@ -118,7 +118,7 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
 
   const getPageTitle = () => {
     const item = navigationItems.find((n) => n.path === location.pathname);
-    return item ? item.name : "Y's Realto Managing System";
+    return item ? item.name : "Y's rialto Managing System";
   };
 
   return (
@@ -133,9 +133,8 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
 
       {/* Dark Navy Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 bg-[#0c162c] text-slate-300 flex flex-col transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
-          sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 w-72 bg-[#0c162c] text-slate-300 flex flex-col transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+          }`}
       >
         {/* Brand Header with Logo */}
         <div className="h-20 px-6 flex items-center justify-between border-b border-slate-800/80 bg-[#091122]">
@@ -153,7 +152,7 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
             </div>
             <div>
               <h1 className="text-white font-bold text-sm tracking-tight leading-tight">
-                Y's Realto
+                Y's rialto
               </h1>
               <p className="text-[11px] font-medium text-slate-400">
                 Managing System
@@ -176,11 +175,11 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
               Active Milestone
             </span>
             <span className="px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 text-[10px]">
-              Phase 1
+              Phase 2
             </span>
           </div>
           <p className="text-slate-400 text-[11px] leading-relaxed">
-            Project Setup & Live Dashboard
+            Master Data & Equal Allocation
           </p>
         </div>
 
@@ -194,10 +193,9 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
                 to={item.path}
                 onClick={() => setSidebarOpen(false)}
                 className={({ isActive }) =>
-                  `group flex items-center justify-between px-3.5 py-2.5 rounded-lg text-xs font-medium transition-all ${
-                    isActive
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                  `group flex items-center justify-between px-3.5 py-2.5 rounded-lg text-xs font-medium transition-all ${isActive
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
                   }`
                 }
               >
@@ -205,10 +203,16 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
                   <Icon className="w-4 h-4 shrink-0 transition group-hover:scale-105" />
                   <span>{item.name}</span>
                 </div>
-                {!item.isCurrent && (
+                {!item.isCurrent ? (
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700/60">
                     {item.phase}
                   </span>
+                ) : (
+                  item.phase === 'Phase 2' && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800/60">
+                      Active
+                    </span>
+                  )
                 )}
               </NavLink>
             );
@@ -266,7 +270,7 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
                 onClick={onRefresh}
                 disabled={isRefreshing}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition disabled:opacity-50"
-                title="Refresh dashboard data"
+                title="Refresh page data"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
                 <span className="hidden sm:inline">Refresh</span>
@@ -287,7 +291,7 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
               </div>
               <div className="hidden sm:block text-left">
                 <p className="text-xs font-semibold text-slate-900 leading-tight">Admin</p>
-                <p className="text-[10px] text-slate-500">Y's Realto</p>
+                <p className="text-[10px] text-slate-500">Y's rialto</p>
               </div>
             </div>
           </div>

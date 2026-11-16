@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import { CheckCircle2, AlertCircle, Info, AlertTriangle, X } from 'lucide-react';
 
 const ToastContext = createContext(null);
@@ -23,18 +23,19 @@ export const ToastProvider = ({ children }) => {
     }
   }, [removeToast]);
 
-  const toast = {
+  // Memoize toast object so its reference is completely stable across re-renders
+  const toast = useMemo(() => ({
     success: (msg, duration) => addToast({ message: msg, type: 'success', duration }),
     error: (msg, duration) => addToast({ message: msg, type: 'error', duration }),
     info: (msg, duration) => addToast({ message: msg, type: 'info', duration }),
     warning: (msg, duration) => addToast({ message: msg, type: 'warning', duration }),
-  };
+  }), [addToast]);
 
   return (
     <ToastContext.Provider value={toast}>
       {children}
       {/* Toast Notification Container */}
-      <div className="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 max-w-sm w-full pointer-events-none">
+      <div className="fixed top-5 right-5 z-50 flex flex-col space-y-2 max-w-sm w-full pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}

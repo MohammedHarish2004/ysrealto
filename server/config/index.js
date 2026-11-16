@@ -8,9 +8,9 @@ const rootDir = path.resolve(__dirname, '..');
 export const config = {
   port: process.env.PORT || 5000,
   nodeEnv: process.env.NODE_ENV || 'development',
-  dbPath: path.resolve(rootDir, 'database', 'ys_realto.db'),
+  dbPath: process.env.DB_PATH || path.resolve(rootDir, 'database', 'ys_rialto.db'),
   storageDir: path.resolve(rootDir, 'storage'),
-  appName: "Y's Realto Managing System",
+  appName: "Y's Rialto Managing System",
   defaultCurrency: 'INR',
   currencySymbol: '₹',
 };

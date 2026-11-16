@@ -3,13 +3,16 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ToastProvider } from './context/ToastContext';
 import MainLayout from './layouts/MainLayout';
 import Dashboard from './pages/Dashboard';
+import OwnersList from './pages/Owners/OwnersList';
+import LineItemsList from './pages/LineItems/LineItemsList';
+import CustomersList from './pages/Customers/CustomersList';
+import MasterLogsList from './pages/MasterLogs/MasterLogsList';
 import ModulePlaceholder from './pages/ModulePlaceholder';
 
 export function App() {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const handleManualRefresh = () => {
-    // Triggers refresh state which triggers Dashboard refetch
     setIsRefreshing(true);
   };
 
@@ -18,7 +21,7 @@ export function App() {
       <BrowserRouter>
         <MainLayout onRefresh={handleManualRefresh} isRefreshing={isRefreshing}>
           <Routes>
-            {/* Phase 1: Dashboard (Fully Implemented) */}
+            {/* Phase 1: Dashboard */}
             <Route
               path="/"
               element={
@@ -29,56 +32,13 @@ export function App() {
               }
             />
 
-            {/* Future Phases: Professional Status Placeholders */}
-            <Route
-              path="/owners"
-              element={
-                <ModulePlaceholder
-                  moduleName="Owners Management"
-                  targetPhase="Phase 2: Master Data"
-                  description="Manage property co-owners with single bank details text area, PAN, address, mobile, email, and customizable invoice suffixes."
-                  features={[
-                    'Comprehensive bank details (Account, Bank, Branch, IFSC, IBAN/SWIFT) in a single text area',
-                    'Unique invoice suffix assignment for each owner',
-                    'Activate and deactivate owners with snapshot protection',
-                    'Guaranteed historical invoice integrity upon owner changes',
-                  ]}
-                />
-              }
-            />
+            {/* Phase 2: Master Data (Fully Implemented) */}
+            <Route path="/owners" element={<OwnersList />} />
+            <Route path="/line-items" element={<LineItemsList />} />
+            <Route path="/customers" element={<CustomersList />} />
+            <Route path="/logs" element={<MasterLogsList />} />
 
-            <Route
-              path="/line-items"
-              element={
-                <ModulePlaceholder
-                  moduleName="Line Items Catalog"
-                  targetPhase="Phase 2: Master Data"
-                  description="Reusable catalog of billing heads such as Rent, Common Area Maintenance (CMS), and descriptions."
-                  features={[
-                    'Catalog of billing line items (Name and Description)',
-                    'Item search, activation, and deactivation',
-                  ]}
-                />
-              }
-            />
-
-            <Route
-              path="/customers"
-              element={
-                <ModulePlaceholder
-                  moduleName="Customer Management"
-                  targetPhase="Phase 2: Master Data"
-                  description="Manage tenant companies, address, email, mobile, recurring line item amounts, live multi-owner equal distribution preview, and activity logs."
-                  features={[
-                    'Multiple monthly line items with amounts in INR',
-                    'Live multi-owner equal distribution calculation preview',
-                    'Integer paise exact split with remainder reconciliation on final owner',
-                    'Customer activity audit trails',
-                  ]}
-                />
-              }
-            />
-
+            {/* Future Phases Placeholders */}
             <Route
               path="/invoices"
               element={
@@ -131,23 +91,6 @@ export function App() {
             />
 
             <Route
-              path="/logs"
-              element={
-                <ModulePlaceholder
-                  moduleName="Master Logs & Audit Trail"
-                  targetPhase="Phase 2+ & Phase 7"
-                  description="Complete immutable system activity logs, customer activity logs, invoice generation logs, and PDF generation history."
-                  features={[
-                    'Complete audit log of all database mutations and actions',
-                    'Customer revision history snapshots',
-                    'Monthly batch invoice generation execution reports',
-                    'PDF generation, download, and email dispatch audit records',
-                  ]}
-                />
-              }
-            />
-
-            <Route
               path="/settings"
               element={
                 <ModulePlaceholder
@@ -164,7 +107,7 @@ export function App() {
               }
             />
 
-            {/* Fallback route */}
+            {/* Fallback */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </MainLayout>

@@ -1,5 +1,9 @@
 import express from 'express';
 import dashboardRoutes from './dashboardRoutes.js';
+import ownerRoutes from './ownerRoutes.js';
+import lineItemRoutes from './lineItemRoutes.js';
+import customerRoutes from './customerRoutes.js';
+import logsRoutes from './logsRoutes.js';
 import { get } from '../database/db.js';
 
 const router = express.Router();
@@ -10,7 +14,7 @@ router.get('/health', async (req, res) => {
     const dbCheck = await get('SELECT 1 as is_alive');
     res.json({
       status: 'ok',
-      application: "Y's Realto Managing System",
+      application: "Y's rialto Managing System",
       timestamp: new Date().toISOString(),
       database: dbCheck?.is_alive === 1 ? 'connected' : 'unreachable',
     });
@@ -23,7 +27,11 @@ router.get('/health', async (req, res) => {
   }
 });
 
-// Dashboard routes
+// Mounted routes
 router.use('/dashboard', dashboardRoutes);
+router.use('/owners', ownerRoutes);
+router.use('/line-items', lineItemRoutes);
+router.use('/customers', customerRoutes);
+router.use('/logs', logsRoutes);
 
 export default router;

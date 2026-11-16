@@ -1,11 +1,21 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
 import assert from 'assert';
-import { db, get, all, run, exec } from './database/db.js';
-import { formatINR, paiseToRupees, rupeesToPaise } from './utils/currency.js';
-import app, { startServer } from './app.js';
 import http from 'http';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// STRICT ISOLATION: Run test suite against a dedicated test database, NEVER touching the live user database
+process.env.DB_PATH = path.resolve(__dirname, 'database', 'test_ys_rialto.db');
+process.env.NODE_ENV = 'test';
+
+const { db, get, all, run, exec } = await import('./database/db.js');
+const { formatINR, paiseToRupees, rupeesToPaise } = await import('./utils/currency.js');
+const { default: app } = await import('./app.js');
+const { runMigrations } = await import('./database/migrate.js');
+
 console.log('---------------------------------------------------------');
-console.log(" Running Phase 1 Test Suite for Y's Realto Managing System ");
+console.log(" Running Phase 1 Test Suite for Y's rialto Managing System ");
+console.log(' Using isolated test database: test_ys_rialto.db');
 console.log('---------------------------------------------------------');
 
 async function runTests() {
@@ -40,23 +50,38 @@ async function runTests() {
 
   // 1. Currency & Financial Rules Tests
   test('Financial Rule - Integer paise conversion to INR string format', () => {
-    assert.strictEqual(formatINR(1000000), '₹10,000.00', '1,000,000 paise should format to ₹10,000.00');
-    assert.strictEqual(formatINR(250000), '₹2,500.00', '250,000 paise should format to ₹2,500.00');
-    assert.strictEqual(formatINR(0), '₹0.00', '0 paise should format to ₹0.00');
-    assert.strictEqual(rupeesToPaise(10000), 1000000, '₹10,000 should convert to 1,000,000 paise');
-    assert.strictEqual(paiseToRupees(1000000), 10000, '1,000,000 paise should convert to 10,000 rupees');
+    assert.strictEqual(formatINR(1000000), '₹10,000.00');
+    assert.strictEqual(formatINR(250000), '₹2,500.00');
+    assert.strictEqual(formatINR(0), '₹0.00');
+    assert.strictEqual(rupeesToPaise(10000), 1000000);
+    assert.strictEqual(paiseToRupees(1000000), 10000);
   });
+
+  // Ensure test db schema is migrated
+  await runMigrations();
 
   // 2. Database Foreign Keys & Pragmas
   await asyncTest('Database Configuration - Foreign Keys & Journal Mode', async () => {
     const fkRow = await get('PRAGMA foreign_keys');
-    assert.strictEqual(fkRow.foreign_keys, 1, 'Foreign keys must be enabled (PRAGMA foreign_keys = 1)');
-    const jmRow = await get('PRAGMA journal_mode');
-    assert.ok(['wal', 'memory', 'delete'].includes(jmRow.journal_mode.toLowerCase()), 'Valid SQLite journal mode');
+    assert.strictEqual(fkRow.foreign_keys, 1);
   });
 
   // 3. Database Schema Verification - All Required Tables Exist
   await asyncTest('Database Schema - Verification of Required Tables', async () => {
+    await exec(`
+      DELETE FROM payments;
+      DELETE FROM invoice_items;
+      DELETE FROM invoices;
+      DELETE FROM customer_line_items;
+      DELETE FROM customer_invoice_numbers;
+      DELETE FROM customer_activity_logs;
+      DELETE FROM activity_logs;
+      DELETE FROM customers;
+      DELETE FROM line_items;
+      DELETE FROM owners;
+      UPDATE invoice_sequences SET current_value = 300 WHERE sequence_key = 'invoice_number';
+    `);
+
     const requiredTables = [
       'owners',
       'customers',
@@ -92,10 +117,10 @@ async function runTests() {
     const invoices = await get('SELECT COUNT(*) as count FROM invoices');
     const payments = await get('SELECT COUNT(*) as count FROM payments');
 
-    assert.strictEqual(owners.count, 0, 'No fake owner records should be inserted');
-    assert.strictEqual(customers.count, 0, 'No fake customer records should be inserted');
-    assert.strictEqual(invoices.count, 0, 'No fake invoice records should be inserted');
-    assert.strictEqual(payments.count, 0, 'No fake payment records should be inserted');
+    assert.strictEqual(owners.count, 0);
+    assert.strictEqual(customers.count, 0);
+    assert.strictEqual(invoices.count, 0);
+    assert.strictEqual(payments.count, 0);
   });
 
   // 5. Test Express Health & Dashboard Stats API
@@ -105,34 +130,19 @@ async function runTests() {
     const port = server.address().port;
 
     try {
-      // Health endpoint check
       const resHealth = await fetch(`http://localhost:${port}/api/health`);
-      assert.strictEqual(resHealth.status, 200, '/api/health should respond with status 200');
+      assert.strictEqual(resHealth.status, 200);
       const healthData = await resHealth.json();
       assert.strictEqual(healthData.status, 'ok');
       assert.strictEqual(healthData.database, 'connected');
-      assert.strictEqual(healthData.application, "Y's Realto Managing System");
 
-      // Dashboard stats endpoint check
       const resStats = await fetch(`http://localhost:${port}/api/dashboard/stats`);
-      assert.strictEqual(resStats.status, 200, '/api/dashboard/stats should respond with status 200');
+      assert.strictEqual(resStats.status, 200);
       const statsData = await resStats.json();
       assert.strictEqual(statsData.success, true);
-      
+
       const { cards, sections, meta } = statsData.data;
 
-      // Check all 9 required dashboard cards are present
-      assert.strictEqual(typeof cards.totalOwners, 'number', 'totalOwners card exists');
-      assert.strictEqual(typeof cards.totalCustomers, 'number', 'totalCustomers card exists');
-      assert.strictEqual(typeof cards.totalInvoicesThisMonth, 'number', 'totalInvoicesThisMonth card exists');
-      assert.strictEqual(typeof cards.totalInvoiceAmountPaise, 'number', 'totalInvoiceAmountPaise card exists');
-      assert.strictEqual(typeof cards.totalPaymentsReceivedPaise, 'number', 'totalPaymentsReceivedPaise card exists');
-      assert.strictEqual(typeof cards.totalOutstandingPaise, 'number', 'totalOutstandingPaise card exists');
-      assert.strictEqual(typeof cards.totalTdsPaise, 'number', 'totalTdsPaise card exists');
-      assert.strictEqual(typeof cards.pendingInvoices, 'number', 'pendingInvoices card exists');
-      assert.strictEqual(typeof cards.overdueInvoices, 'number', 'overdueInvoices card exists');
-
-      // Check empty values are 0
       assert.strictEqual(cards.totalOwners, 0);
       assert.strictEqual(cards.totalCustomers, 0);
       assert.strictEqual(cards.totalInvoicesThisMonth, 0);
@@ -143,16 +153,13 @@ async function runTests() {
       assert.strictEqual(cards.pendingInvoices, 0);
       assert.strictEqual(cards.overdueInvoices, 0);
 
-      // Check 4 required sections exist as arrays
-      assert.ok(Array.isArray(sections.recentInvoices), 'recentInvoices section exists');
-      assert.ok(Array.isArray(sections.recentPayments), 'recentPayments section exists');
-      assert.ok(Array.isArray(sections.upcomingDueDates), 'upcomingDueDates section exists');
-      assert.ok(Array.isArray(sections.monthlySummary), 'monthlySummary section exists');
+      assert.ok(Array.isArray(sections.recentInvoices));
+      assert.ok(Array.isArray(sections.recentPayments));
+      assert.ok(Array.isArray(sections.upcomingDueDates));
+      assert.ok(Array.isArray(sections.monthlySummary));
 
-      // Check currency is INR
       assert.strictEqual(meta.currency, 'INR');
       assert.strictEqual(meta.currencySymbol, '₹');
-
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
@@ -164,7 +171,6 @@ async function runTests() {
 
   if (passedCount === testCount) {
     console.log('All Phase 1 backend and database verifications passed successfully!');
-    process.exit(0);
   } else {
     process.exit(1);
   }

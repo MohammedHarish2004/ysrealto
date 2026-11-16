@@ -55,14 +55,14 @@ export const Dashboard = ({ isRefreshing, setIsRefreshing }) => {
       setLoading(false);
       if (setIsRefreshing) setIsRefreshing(false);
     }
-  }, [setIsRefreshing, toast]);
+  }, [setIsRefreshing]);
 
   useEffect(() => {
     fetchDashboardData(false);
   }, [fetchDashboardData]);
 
   if (loading && !data) {
-    return <PageLoader message="Loading Y's Realto Managing System dashboard..." />;
+    return <PageLoader message="Loading Y's rialto Managing System dashboard..." />;
   }
 
   if (error && !data) {

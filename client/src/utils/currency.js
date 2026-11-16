@@ -1,5 +1,5 @@
 /**
- * Financial and Date formatting utilities for Y's Realto Managing System
+ * Financial and Date formatting utilities for Y's rialto Managing System
  * All financial amounts are handled in integer paise to avoid floating-point issues.
  */
 

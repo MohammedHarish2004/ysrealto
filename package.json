@@ -1,7 +1,7 @@
 {
-  "name": "ys-realto-managing-system",
+  "name": "ys-rialto-managing-system",
   "version": "1.0.0",
-  "description": "Rental Invoice and Payment Management Application - Y's Realto Managing System",
+  "description": "Rental Invoice and Payment Management Application - Y's rialto Managing System",
   "scripts": {
     "server": "npm --prefix server start",
     "server:dev": "npm --prefix server run dev",
@@ -17,6 +17,6 @@
     "react",
     "express"
   ],
-  "author": "Y's Realto",
+  "author": "Y's rialto",
   "license": "ISC"
 }
