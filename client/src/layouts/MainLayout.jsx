@@ -55,7 +55,7 @@ const navigationItems = [
     path: '/invoices',
     icon: FileText,
     phase: 'Phase 3',
-    isCurrent: false,
+    isCurrent: true,
   },
   {
     name: 'Payments & Receipts',
@@ -82,8 +82,8 @@ const navigationItems = [
     name: 'Settings',
     path: '/settings',
     icon: Settings,
-    phase: 'Phase 6',
-    isCurrent: false,
+    phase: 'Phase 3 & 6',
+    isCurrent: true,
   },
 ];
 

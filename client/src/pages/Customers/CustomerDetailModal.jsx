@@ -3,7 +3,7 @@ import { X, Building2, Phone, Mail, MapPin, Calendar, Clock, Layers, Users, Chec
 import { Badge } from '../../components/Badge';
 import Button from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { formatINR, formatDate } from '../../utils/currency';
+import { formatINR, formatDate } from '../../utils/formatters';
 import { customerService, logsService } from '../../services/api';
 import { DistributionPreviewBox } from './DistributionPreviewBox';
 import { useToast } from '../../context/ToastContext';
@@ -105,10 +105,10 @@ export const CustomerDetailModal = ({ isOpen, onClose, customerId }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden my-6">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white rounded-xl max-w-3xl w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] sm:max-h-[90vh] overflow-hidden my-auto">
         {/* Header - Clean Customer Profile without Base # */}
-        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-lg bg-blue-600/30 border border-blue-400/40 flex items-center justify-center font-bold text-white shadow-xs">
               <Building2 className="w-5 h-5 text-white" />
@@ -129,7 +129,7 @@ export const CustomerDetailModal = ({ isOpen, onClose, customerId }) => {
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto text-xs">
+        <div className="p-6 space-y-6 overflow-y-auto text-xs flex-1 min-h-0">
           {loading || !customer ? (
             <div className="py-12 text-center text-slate-500">Loading customer profile...</div>
           ) : (
@@ -261,7 +261,7 @@ export const CustomerDetailModal = ({ isOpen, onClose, customerId }) => {
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
           <span className="text-[11px] text-slate-400">
             {customer ? `Registered: ${formatDate(customer.created_at)}` : ''}
           </span>

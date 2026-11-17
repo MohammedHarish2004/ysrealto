@@ -7,7 +7,7 @@ import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { TableSkeleton } from '../../components/Loader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { formatDate } from '../../utils/currency';
+import { formatDate } from '../../utils/formatters';
 import { useToast } from '../../context/ToastContext';
 
 export const MasterLogsList = () => {

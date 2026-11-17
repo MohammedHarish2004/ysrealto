@@ -2,16 +2,16 @@ import React from 'react';
 import { X, Building2, User, Phone, Mail, FileText, CreditCard, ShieldCheck } from 'lucide-react';
 import { Badge } from '../../components/Badge';
 import Button from '../../components/Button';
-import { formatDate } from '../../utils/currency';
+import { formatDate } from '../../utils/formatters';
 
 export const OwnerDetailModal = ({ isOpen, onClose, owner }) => {
   if (!isOpen || !owner) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white rounded-xl max-w-xl w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] sm:max-h-[90vh] overflow-hidden my-auto">
         {/* Header */}
-        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-lg bg-blue-600/30 border border-blue-400/40 flex items-center justify-center font-bold text-lg text-white">
               {owner.invoice_suffix}
@@ -27,7 +27,7 @@ export const OwnerDetailModal = ({ isOpen, onClose, owner }) => {
         </div>
 
         {/* Details Content */}
-        <div className="p-6 space-y-4 text-xs">
+        <div className="p-6 space-y-4 text-xs overflow-y-auto flex-1 min-h-0">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <span className="text-slate-500 font-medium">Status</span>
             <Badge variant={owner.is_active ? 'success' : 'default'} size="sm" dot>
@@ -81,7 +81,7 @@ export const OwnerDetailModal = ({ isOpen, onClose, owner }) => {
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
           <span className="text-[11px] text-slate-400">
             Registered: {formatDate(owner.created_at)}
           </span>

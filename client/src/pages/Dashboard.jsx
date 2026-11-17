@@ -17,7 +17,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { dashboardService } from '../services/api';
-import { formatINR, formatDate, formatBillingMonth } from '../utils/currency';
+import { formatINR, formatDate, formatBillingMonth } from '../utils/formatters';
 import { Card, CardHeader, CardBody } from '../components/Card';
 import { StatCard } from '../components/StatCard';
 import { Badge } from '../components/Badge';

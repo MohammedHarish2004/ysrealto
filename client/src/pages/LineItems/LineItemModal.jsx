@@ -49,10 +49,10 @@ export const LineItemModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white rounded-xl max-w-md w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] sm:max-h-[90vh] overflow-hidden my-auto">
         {/* Header */}
-        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
           <div>
             <h3 className="font-bold text-slate-900 text-base">
               {initialData ? 'Edit Line Item' : 'Add Catalog Line Item'}
@@ -67,8 +67,8 @@ export const LineItemModal = ({
         </div>
 
         {/* Body */}
-        <form onSubmit={handleSubmit}>
-          <div className="p-6 space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-6 space-y-4 text-xs overflow-y-auto flex-1 min-h-0">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
                 Line Item Name <span className="text-rose-500">*</span>
@@ -116,7 +116,7 @@ export const LineItemModal = ({
           </div>
 
           {/* Footer */}
-          <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3">
+          <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3 shrink-0">
             <Button variant="outline" size="sm" type="button" onClick={onClose} disabled={isLoading}>
               Cancel
             </Button>

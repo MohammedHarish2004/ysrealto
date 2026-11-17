@@ -104,3 +104,31 @@ export const logsService = {
     return api.delete(`/logs/activity/all${query ? `?${query}` : ''}`);
   },
 };
+
+export const invoiceService = {
+  getAll: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    return api.get(`/invoices${query ? `?${query}` : ''}`);
+  },
+  getById: (id) => api.get(`/invoices/${id}`),
+  generateMonthly: (data) => api.post('/invoices/generate-monthly', data),
+  createManual: (data) => api.post('/invoices/manual', data),
+  batchSign: (data) => api.post('/invoices/batch-sign', data),
+  getTokenStatus: () => api.get('/invoices/token-status'),
+  getNextNumber: (ownerId) => api.get(`/invoices/next-number?owner_id=${ownerId}`),
+  getMonthlyPreview: (billingMonth) => api.get(`/invoices/monthly-preview${billingMonth ? `?billing_month=${billingMonth}` : ''}`),
+  regeneratePDF: (id, data = {}) => api.post(`/invoices/${id}/regenerate-pdf`, data),
+  delete: (id) => api.delete(`/invoices/${id}`),
+  bulkDelete: (ids) => api.post('/invoices/bulk-delete', { invoice_ids: ids }),
+  getEmailPreview: (id) => api.get(`/invoices/${id}/email-preview`),
+  sendEmail: (id, data) => api.post(`/invoices/${id}/send-email`, data),
+  getBulkEmailPreview: (ids) => api.get(`/invoices/bulk-email-preview?invoice_ids=${ids.join(',')}`),
+  bulkSendEmail: (data) => api.post('/invoices/bulk-send-email', data),
+  getPDFUrl: (id) => `/api/invoices/${id}/pdf`,
+};
+
+export const settingsService = {
+  get: () => api.get('/settings'),
+  update: (data) => api.put('/settings', data),
+  testSmtp: (data) => api.post('/settings/test-smtp', data),
+};

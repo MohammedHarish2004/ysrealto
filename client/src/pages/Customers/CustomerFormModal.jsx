@@ -3,7 +3,7 @@ import { X, Plus, Trash2, Building2, Calculator, Layers, AlertCircle } from 'luc
 import Button from '../../components/Button';
 import { DistributionPreviewBox } from './DistributionPreviewBox';
 import { lineItemService, customerService } from '../../services/api';
-import { paiseToRupees, rupeesToPaise, formatINR } from '../../utils/currency';
+import { paiseToRupees, rupeesToPaise, formatINR } from '../../utils/formatters';
 
 export const CustomerFormModal = ({
   isOpen,
@@ -191,10 +191,10 @@ export const CustomerFormModal = ({
   const totalMonthlyCustomerPaise = lineItems.reduce((sum, it) => sum + (it.amount_paise || 0), 0);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden my-6">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white rounded-xl max-w-3xl w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] sm:max-h-[90vh] overflow-hidden my-auto">
         {/* Header */}
-        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
           <div>
             <h3 className="font-bold text-slate-900 text-base">
               {initialData ? `Edit Customer: ${initialData.company_name}` : 'Register New Customer Tenant'}
@@ -209,8 +209,8 @@ export const CustomerFormModal = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit}>
-          <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto text-xs">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-6 space-y-6 overflow-y-auto text-xs flex-1 min-h-0">
             {/* Customer Details */}
             <div className="space-y-4">
               <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] pb-1 border-b border-slate-100 flex items-center gap-1.5">
@@ -436,7 +436,7 @@ export const CustomerFormModal = ({
           </div>
 
           {/* Footer */}
-          <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+          <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
             <span className="text-xs font-semibold text-slate-700">
               Total: {formatINR(totalMonthlyCustomerPaise)} / month
             </span>

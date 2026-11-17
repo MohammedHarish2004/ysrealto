@@ -56,7 +56,7 @@ export const Badge = ({
 
   return (
     <span
-      className={`inline-flex items-center font-medium rounded-full border ring-1 ring-inset ${badgeClass} ${sizes[size] || sizes.md} ${className}`}
+      className={`inline-flex items-center font-medium rounded-full border ring-1 ring-inset whitespace-nowrap ${badgeClass} ${sizes[size] || sizes.md} ${className}`}
     >
       {dot && <span className={`w-1.5 h-1.5 rounded-full mr-1.5 shrink-0 ${dotClass}`} />}
       {children}

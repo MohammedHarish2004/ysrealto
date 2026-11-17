@@ -4,6 +4,8 @@ import ownerRoutes from './ownerRoutes.js';
 import lineItemRoutes from './lineItemRoutes.js';
 import customerRoutes from './customerRoutes.js';
 import logsRoutes from './logsRoutes.js';
+import invoiceRoutes from './invoiceRoutes.js';
+import settingsRoutes from './settingsRoutes.js';
 import { get } from '../database/db.js';
 
 const router = express.Router();
@@ -33,5 +35,7 @@ router.use('/owners', ownerRoutes);
 router.use('/line-items', lineItemRoutes);
 router.use('/customers', customerRoutes);
 router.use('/logs', logsRoutes);
+router.use('/invoices', invoiceRoutes);
+router.use('/settings', settingsRoutes);
 
 export default router;

@@ -84,12 +84,17 @@ CREATE TABLE IF NOT EXISTS invoices (
   paid_amount_paise INTEGER NOT NULL DEFAULT 0,
   outstanding_amount_paise INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'pending', -- 'pending', 'paid', 'partially_paid', 'overdue', 'cancelled'
+  generation_type TEXT NOT NULL DEFAULT 'monthly', -- 'monthly' or 'manual'
+  email_status TEXT NOT NULL DEFAULT 'unsent', -- 'unsent' (draft), 'sent'
+  emailed_at DATETIME,
+  last_emailed_to TEXT,
   customer_snapshot_json TEXT NOT NULL,
   owner_snapshot_json TEXT NOT NULL,
   pdf_path TEXT,
+  signature_status TEXT NOT NULL DEFAULT 'unsigned', -- 'unsigned', 'signed'
+  signed_at DATETIME,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT uq_customer_owner_month UNIQUE (customer_id, owner_id, billing_month)
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
 -- 8. Invoice Items Table (snapshot of distributed items)

@@ -56,7 +56,7 @@ export const calculateDistribution = (lineItems = [], activeOwners = []) => {
       ownerAllocations[i].items.push({
         lineItemId: item.line_item_id,
         itemName: item.item_name || 'Line Item',
-        description: item.description || '',
+        description: item.description || item.item_description || '',
         originalPaise: itemPaise,
         allocatedPaise,
       });

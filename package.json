@@ -5,7 +5,7 @@
   "scripts": {
     "server": "npm --prefix server start",
     "server:dev": "npm --prefix server run dev",
-    "client": "npm --prefix client run dev",
+    "client": "npm --prefix client run dev -- --host  ",
     "client:build": "npm --prefix client run build",
     "test": "npm --prefix server test",
     "migrate": "npm --prefix server run migrate"

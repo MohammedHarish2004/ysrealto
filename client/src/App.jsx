@@ -7,6 +7,8 @@ import OwnersList from './pages/Owners/OwnersList';
 import LineItemsList from './pages/LineItems/LineItemsList';
 import CustomersList from './pages/Customers/CustomersList';
 import MasterLogsList from './pages/MasterLogs/MasterLogsList';
+import InvoicesList from './pages/Invoices/InvoicesList';
+import SettingsPage from './pages/Settings/SettingsPage';
 import ModulePlaceholder from './pages/ModulePlaceholder';
 
 export function App() {
@@ -32,30 +34,19 @@ export function App() {
               }
             />
 
-            {/* Phase 2: Master Data (Fully Implemented) */}
+            {/* Phase 2: Master Data */}
             <Route path="/owners" element={<OwnersList />} />
             <Route path="/line-items" element={<LineItemsList />} />
             <Route path="/customers" element={<CustomersList />} />
             <Route path="/logs" element={<MasterLogsList />} />
 
-            {/* Future Phases Placeholders */}
-            <Route
-              path="/invoices"
-              element={
-                <ModulePlaceholder
-                  moduleName="Rental Invoices"
-                  targetPhase="Phase 3: Invoices"
-                  description="Generate monthly rental invoices divided equally among active property owners with permanent invoice sequence numbers and PDF generation matching the Y's Rialto format."
-                  features={[
-                    'Multi-owner invoice split with permanent numbering (e.g., 301-P, 301-S)',
-                    'Node-Cron automated and manual monthly invoice generation',
-                    'Y\'s Rialto matching PDF generation using PDFKit',
-                    'Complete PDF generation and regeneration audit logs',
-                  ]}
-                />
-              }
-            />
+            {/* Phase 3: Invoices */}
+            <Route path="/invoices" element={<InvoicesList />} />
 
+            {/* Settings (Signature & Invoicing Config) */}
+            <Route path="/settings" element={<SettingsPage />} />
+
+            {/* Future Phases Placeholders */}
             <Route
               path="/payments"
               element={
@@ -85,23 +76,6 @@ export function App() {
                     'Customer-wise and Owner-wise ledger statements',
                     'TDS deduction certificates and report summaries',
                     'Export to professional Excel spreadsheets and PDFs',
-                  ]}
-                />
-              }
-            />
-
-            <Route
-              path="/settings"
-              element={
-                <ModulePlaceholder
-                  moduleName="Settings & Backups"
-                  targetPhase="Phase 6: Settings and Backups"
-                  description="Configure billing days, invoice numbering sequence, digital authorized signature upload, SMTP email configuration, and SQLite automated database backups."
-                  features={[
-                    'Billing day-of-month and due date configuration',
-                    'Digital signature upload, preview, and PDF stamp integration',
-                    'SMTP email server credentials and test dispatch',
-                    'Automated and manual database backup and safe restoration',
                   ]}
                 />
               }

@@ -69,6 +69,8 @@ async function runTests() {
   // 3. Database Schema Verification - All Required Tables Exist
   await asyncTest('Database Schema - Verification of Required Tables', async () => {
     await exec(`
+      DELETE FROM receipt_pdf_logs;
+      DELETE FROM invoice_pdf_logs;
       DELETE FROM payments;
       DELETE FROM invoice_items;
       DELETE FROM invoices;

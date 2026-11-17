@@ -1,0 +1,660 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Settings as SettingsIcon,
+  ShieldCheck,
+  Usb,
+  CheckCircle2,
+  AlertCircle,
+  FileText,
+  Save,
+  RefreshCw,
+  Sliders,
+  Check,
+  Mail,
+  Send,
+  Eye,
+  EyeOff,
+  Server,
+  Lock,
+} from 'lucide-react';
+import { settingsService } from '../../services/api';
+import { Card, CardHeader, CardBody } from '../../components/Card';
+import { Button } from '../../components/Button';
+import { Badge } from '../../components/Badge';
+import { useToast } from '../../context/ToastContext';
+
+export const SettingsPage = () => {
+  const [activeTab, setActiveTab] = useState('signature'); // 'signature' | 'email' | 'invoicing'
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+
+  // Test SMTP state
+  const [testRecipient, setTestRecipient] = useState('');
+  const [testingSmtp, setTestingSmtp] = useState(false);
+  const [testResult, setTestResult] = useState(null);
+
+  const [settings, setSettings] = useState({
+    dsc_signer_name: 'MOHAMMED MAAZIN YASER',
+    dsc_designation: 'Authorized Signatory',
+    dsc_location: 'Kannur, Kerala, India',
+    dsc_reason: 'Rental Invoice Authentication',
+    dsc_mode: 'proxkey_token',
+    dsc_token_provider: 'Watchdata PROXKey (e-Mudhra Class 3)',
+    dsc_show_green_tick: 'true',
+    starting_invoice_number: '301',
+    invoice_day_of_month: '24',
+    due_day_of_month: '10',
+    smtp_host: 'smtp.office365.com',
+    smtp_port: '587',
+    smtp_user: 'rental@ysrialto.com',
+    smtp_pass: 'Welcome@2025',
+    smtp_from: 'rental@ysrialto.com',
+    smtp_from_name: "Y's Rialto",
+    email_subject_template: "Rental Invoice for {month} from Y's Rialto",
+    email_body_template: `Dear Sir/Madam, 
+
+Greetings of the day.
+
+Please find attached the Invoice Copy for your reference.
+
+Kindly request you to arrange the payment on or before the due date mentioned in the invoice.
+
+This is a digitally signed document and does not require any signature.
+
+In case of any query on this invoice, Please contact rental@ysrialto.com duly mentioning the invoice number. 
+
+Kind Reminder: As I am a Non-Resident Indian (NRI), I am required by the Indian Income Tax Act to receive rent payments after the deduction of Tax Deducted at Source (TDS). The current TDS rate for rent paid to an NRI is 31.2%.
+
+Please arrange to pay the monthly rent after deducting this TDS amount. You are responsible for depositing the deducted amount with the Indian government and providing me with the TDS certificate on a quarterly basis.
+
+Thanking you with best regards
+
+Mohammed Yaser Panakkat
+Mobile No: +91 9633404080
+Whats App No (UAE Contact No) : +97150 4000674`,
+  });
+
+  const toast = useToast();
+
+  useEffect(() => {
+    fetchSettings();
+  }, []);
+
+  const fetchSettings = async () => {
+    try {
+      setLoading(true);
+      const res = await settingsService.get();
+      if (res && res.success && res.data) {
+        setSettings((prev) => ({ ...prev, ...res.data }));
+        if (res.data.smtp_user && !testRecipient) {
+          setTestRecipient(res.data.smtp_user);
+        }
+      }
+    } catch (err) {
+      toast.error(err.message || 'Failed to load settings');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleChange = (field, val) => {
+    setSettings((prev) => ({ ...prev, [field]: val }));
+  };
+
+  const handleSave = async (e) => {
+    e?.preventDefault();
+    try {
+      setSaving(true);
+      const res = await settingsService.update(settings);
+      if (res && res.success) {
+        toast.success('Configuration saved successfully');
+        setSettings((prev) => ({ ...prev, ...res.data }));
+      }
+    } catch (err) {
+      toast.error(err.message || 'Failed to save configuration');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTestSmtp = async (e) => {
+    e?.preventDefault();
+    const recipient = testRecipient.trim() || settings.smtp_user || settings.smtp_from;
+    if (!recipient) {
+      toast.error('Please enter a test recipient email address');
+      return;
+    }
+
+    try {
+      setTestingSmtp(true);
+      setTestResult(null);
+
+      const res = await settingsService.testSmtp({
+        smtp_host: settings.smtp_host,
+        smtp_port: settings.smtp_port,
+        smtp_user: settings.smtp_user,
+        smtp_pass: settings.smtp_pass,
+        smtp_from: settings.smtp_from,
+        smtp_from_name: settings.smtp_from_name,
+        test_recipient: recipient,
+      });
+
+      if (res && res.success) {
+        setTestResult({
+          success: true,
+          message: res.message || `Test email dispatched successfully to ${recipient}`,
+        });
+        toast.success('SMTP verified! Test email sent.');
+      } else {
+        throw new Error(res?.message || 'SMTP verification failed');
+      }
+    } catch (err) {
+      console.error('SMTP test error:', err);
+      setTestResult({
+        success: false,
+        message: err.message || 'Failed to connect to SMTP server',
+      });
+      toast.error(err.message || 'SMTP test failed');
+    } finally {
+      setTestingSmtp(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-5xl">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-slate-900 tracking-tight">System Settings & Configuration</h1>
+            <Badge variant="info" size="sm">Phase 3</Badge>
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Configure Digital Signatures (DSC), SMTP credentials, email templates, and invoice parameters
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            icon={RefreshCw}
+            onClick={fetchSettings}
+            isLoading={loading}
+          >
+            Reload
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            icon={Save}
+            onClick={handleSave}
+            isLoading={saving}
+          >
+            Save All Settings
+          </Button>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+        <button
+          onClick={() => setActiveTab('signature')}
+          className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition ${
+            activeTab === 'signature'
+              ? 'bg-blue-600 text-white shadow-2xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <ShieldCheck className="w-4 h-4" />
+          Digital Signature & Token
+        </button>
+
+        <button
+          onClick={() => setActiveTab('email')}
+          className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition ${
+            activeTab === 'email'
+              ? 'bg-blue-600 text-white shadow-2xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Mail className="w-4 h-4" />
+          Email & SMTP Configuration
+        </button>
+
+        <button
+          onClick={() => setActiveTab('invoicing')}
+          className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition ${
+            activeTab === 'invoicing'
+              ? 'bg-blue-600 text-white shadow-2xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Sliders className="w-4 h-4" />
+          General Invoicing
+        </button>
+      </div>
+
+      {/* TAB 1: DIGITAL SIGNATURE */}
+      {activeTab === 'signature' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Settings Form (7 cols) */}
+          <div className="lg:col-span-7 space-y-6">
+            <Card>
+              <CardHeader
+                title="Signature Configuration"
+                subtitle="Configure the authorized signatory profile and certificate credentials"
+              />
+              <CardBody className="space-y-4 text-xs">
+                {/* Signing Mode Selector */}
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-2">Signature Mode</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleChange('dsc_mode', 'proxkey_token')}
+                      className={`p-3.5 rounded-lg border text-left transition flex flex-col justify-between ${
+                        settings.dsc_mode === 'proxkey_token' || settings.dsc_mode === 'visual_stamp'
+                          ? 'border-blue-600 bg-blue-50/50 ring-1 ring-blue-600'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-bold text-slate-900 text-xs">PROXKey USB Digital Signature</span>
+                        {(settings.dsc_mode === 'proxkey_token' || settings.dsc_mode === 'visual_stamp') && (
+                          <Check className="w-3.5 h-3.5 text-blue-600" />
+                        )}
+                      </div>
+                      <span className="text-[10px] text-slate-500 leading-tight">
+                        Applies digital signature when PROXKey USB token is plugged into PC
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleChange('dsc_mode', 'none')}
+                      className={`p-3.5 rounded-lg border text-left transition flex flex-col justify-between ${
+                        settings.dsc_mode === 'none'
+                          ? 'border-blue-600 bg-blue-50/50 ring-1 ring-blue-600'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-bold text-slate-900 text-xs">Unsigned</span>
+                        {settings.dsc_mode === 'none' && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                      </div>
+                      <span className="text-[10px] text-slate-500 leading-tight">
+                        Leaves signature box blank until USB token is plugged in
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Signer Name */}
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Signer Full Name (as per DSC Certificate)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.dsc_signer_name}
+                    onChange={(e) => handleChange('dsc_signer_name', e.target.value)}
+                    placeholder="e.g. MOHAMMED MAAZIN YASER"
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 uppercase font-mono"
+                  />
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                    Must match the Subject CN in your e-Mudhra Class 3 token certificate
+                  </span>
+                </div>
+
+                {/* Designation / Authority */}
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Signatory Designation
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.dsc_designation}
+                    onChange={(e) => handleChange('dsc_designation', e.target.value)}
+                    placeholder="Authorized Signatory"
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  />
+                </div>
+
+                {/* Location */}
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Signing Location
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.dsc_location}
+                    onChange={(e) => handleChange('dsc_location', e.target.value)}
+                    placeholder="Kannur, Kerala, India"
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  />
+                </div>
+
+                {/* Signing Reason */}
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Signing Reason
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.dsc_reason}
+                    onChange={(e) => handleChange('dsc_reason', e.target.value)}
+                    placeholder="Rental Invoice Authentication"
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  />
+                </div>
+              </CardBody>
+            </Card>
+          </div>
+
+          {/* Live Preview & Info (5 cols) */}
+          <div className="lg:col-span-5 space-y-6">
+            <Card>
+              <CardHeader
+                title="Live Signature Box Preview"
+                subtitle="Exact appearance on bottom-right of generated invoice PDFs"
+              />
+              <CardBody className="p-6 flex flex-col items-center justify-center bg-slate-50/50">
+                <div className="w-56 h-28 border border-slate-300 rounded bg-white p-3 shadow-2xs relative flex flex-col justify-between">
+                  <div className="space-y-1">
+                    <span className="text-[9px] text-slate-400 block leading-none">Digitally signed by</span>
+                    <span className="text-[10px] font-bold text-slate-900 block font-mono">
+                      {settings.dsc_signer_name || 'MOHAMMED MAAZIN YASER'}
+                    </span>
+                    <span className="text-[9px] text-slate-500 block">
+                      Date: {new Date().toLocaleDateString()}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[9px] text-slate-500 font-semibold block">Authorized Signature</span>
+                  </div>
+                </div>
+              </CardBody>
+            </Card>
+
+            <Card>
+              <CardHeader title="Token Compatibility & Driver Status" />
+              <CardBody className="space-y-3 text-xs">
+                <div className="flex items-center gap-2">
+                  <Usb className="w-4 h-4 text-blue-600" />
+                  <span className="font-semibold text-slate-800">Watchdata PROXKey USB (e-Mudhra Class 3)</span>
+                </div>
+                <div className="space-y-2 pt-2 border-t border-slate-100">
+                  <div className="flex items-center gap-1.5 text-slate-700">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Native Windows CryptoAPI / PnP hardware detection</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-slate-700">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>e-Mudhra Class 3 DSC compliant</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-slate-700">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Batch signing for all 5 co-owners</span>
+                  </div>
+                </div>
+              </CardBody>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: EMAIL & SMTP CONFIGURATION */}
+      {activeTab === 'email' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* SMTP Server Credentials (6 cols) */}
+            <div className="lg:col-span-6 space-y-6">
+              <Card>
+                <CardHeader
+                  title="SMTP Server Credentials"
+                  subtitle="Configure your outgoing mail server (Microsoft 365, Gmail, custom SMTP)"
+                />
+                <CardBody className="space-y-4 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block font-semibold text-slate-700 mb-1">SMTP Host</label>
+                      <input
+                        type="text"
+                        value={settings.smtp_host}
+                        onChange={(e) => handleChange('smtp_host', e.target.value)}
+                        placeholder="e.g. smtp.office365.com"
+                        className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Port</label>
+                      <input
+                        type="number"
+                        value={settings.smtp_port}
+                        onChange={(e) => handleChange('smtp_port', e.target.value)}
+                        placeholder="587"
+                        className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Username / Email */}
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      SMTP Username / Email Address
+                    </label>
+                    <input
+                      type="email"
+                      value={settings.smtp_user}
+                      onChange={(e) => handleChange('smtp_user', e.target.value)}
+                      placeholder="rental@ysrialto.com"
+                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-mono"
+                    />
+                  </div>
+
+                  {/* Password */}
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      SMTP Password / App Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        value={settings.smtp_pass}
+                        onChange={(e) => handleChange('smtp_pass', e.target.value)}
+                        placeholder="••••••••••••"
+                        className="w-full px-3 py-2 pr-10 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        title={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* From Email & Name */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        From Email (Sender)
+                      </label>
+                      <input
+                        type="email"
+                        value={settings.smtp_from}
+                        onChange={(e) => handleChange('smtp_from', e.target.value)}
+                        placeholder="rental@ysrialto.com"
+                        className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        From Name (Display)
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.smtp_from_name}
+                        onChange={(e) => handleChange('smtp_from_name', e.target.value)}
+                        placeholder="Y's Rialto"
+                        className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600"
+                      />
+                    </div>
+                  </div>
+                </CardBody>
+              </Card>
+
+              {/* SMTP Test Connection Box */}
+              <Card>
+                <CardHeader
+                  title="Test SMTP Connection"
+                  subtitle="Dispatch a live test email to verify your outgoing server connection"
+                />
+                <CardBody className="space-y-3 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Test Recipient Email
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="email"
+                        value={testRecipient}
+                        onChange={(e) => setTestRecipient(e.target.value)}
+                        placeholder="e.g. rental@ysrialto.com"
+                        className="flex-1 px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-mono"
+                      />
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={Send}
+                        onClick={handleTestSmtp}
+                        isLoading={testingSmtp}
+                      >
+                        Send Test Email
+                      </Button>
+                    </div>
+                  </div>
+
+                  {testResult && (
+                    <div
+                      className={`p-3 rounded-lg border text-xs flex items-start space-x-2 ${
+                        testResult.success
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-red-50 border-red-200 text-red-800'
+                      }`}
+                    >
+                      {testResult.success ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                      )}
+                      <div className="flex-1 whitespace-pre-wrap leading-relaxed">
+                        {testResult.message}
+                      </div>
+                    </div>
+                  )}
+                </CardBody>
+              </Card>
+            </div>
+
+            {/* Email Templates (6 cols) */}
+            <div className="lg:col-span-6 space-y-6">
+              <Card>
+                <CardHeader
+                  title="Email Template Customization"
+                  subtitle="Configure default subject line and body text for invoice dispatches"
+                />
+                <CardBody className="space-y-4 text-xs">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block font-semibold text-slate-700">
+                        Default Email Subject Template
+                      </label>
+                      <span className="text-[10px] text-slate-400">Available: {'{month}'}, {'{invoice_number}'}</span>
+                    </div>
+                    <input
+                      type="text"
+                      value={settings.email_subject_template}
+                      onChange={(e) => handleChange('email_subject_template', e.target.value)}
+                      placeholder="Rental Invoice for {month} from Y's Rialto"
+                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-medium text-slate-800"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block font-semibold text-slate-700">
+                        Default Email Body Template (NRI TDS & Bank Notice)
+                      </label>
+                      <span className="text-[10px] text-slate-400">Tags: {'{month}'}, {'{invoice_number}'}, {'{customer_name}'}</span>
+                    </div>
+                    <textarea
+                      value={settings.email_body_template}
+                      onChange={(e) => handleChange('email_body_template', e.target.value)}
+                      rows={14}
+                      className="w-full p-3 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-sans leading-relaxed text-slate-800"
+                    />
+                  </div>
+
+                  <div className="p-3 bg-blue-50/60 rounded-lg border border-blue-200/80 text-[11px] text-blue-900 leading-relaxed">
+                    <span className="font-semibold block mb-0.5">Template Variables</span>
+                    You can freely customize this message anytime. Before every invoice email is sent, a full interactive preview will be shown to you with these defaults pre-filled.
+                  </div>
+                </CardBody>
+              </Card>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: GENERAL INVOICING */}
+      {activeTab === 'invoicing' && (
+        <Card>
+          <CardHeader
+            title="General Invoicing Settings"
+            subtitle="Default sequence numbering and monthly billing dates"
+          />
+          <CardBody className="space-y-4 max-w-lg text-xs">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Starting Invoice Sequence Number
+              </label>
+              <input
+                type="number"
+                value={settings.starting_invoice_number}
+                onChange={(e) => handleChange('starting_invoice_number', e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-mono"
+              />
+              <span className="text-[10px] text-slate-400 mt-0.5 block">
+                Initial invoice number for all owners starts at this value (e.g. 301 or 401). Subsequent invoices increment sequentially (301, 302, 303...).
+              </span>
+            </div>
+
+            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200/80 text-[11px] text-slate-600">
+              <span className="font-semibold text-slate-800 block mb-0.5">Manual Invoice Generation</span>
+              Invoices are generated manually on demand from the Invoices page with current dates and monthly billing periods.
+            </div>
+
+            <div className="pt-2">
+              <Button
+                variant="primary"
+                size="sm"
+                icon={Save}
+                onClick={handleSave}
+                isLoading={saving}
+              >
+                Save Invoicing Settings
+              </Button>
+            </div>
+          </CardBody>
+        </Card>
+      )}
+    </div>
+  );
+};
+
+export default SettingsPage;

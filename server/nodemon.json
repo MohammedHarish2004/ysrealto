@@ -1,0 +1,15 @@
+{
+  "watch": [
+    "app.js",
+    "controllers",
+    "routes",
+    "utils",
+    "config",
+    "database/migrations"
+  ],
+  "ignore": [
+    "storage/*",
+    "database/*.db*",
+    "node_modules/*"
+  ]
+}

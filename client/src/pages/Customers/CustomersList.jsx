@@ -12,7 +12,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { customerService } from '../../services/api';
-import { formatINR } from '../../utils/currency';
+import { formatINR } from '../../utils/formatters';
 import { Card, CardHeader, CardBody } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';

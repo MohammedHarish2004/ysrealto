@@ -1,5 +1,5 @@
 import React from 'react';
-import { formatINR } from '../../utils/currency';
+import { formatINR } from '../../utils/formatters';
 import { Users, CheckCircle2, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { Badge } from '../../components/Badge';
 
