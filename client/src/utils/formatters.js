@@ -64,6 +64,36 @@ export const formatBillingMonth = (monthStr) => {
   }
 };
 
+// Format dynamic receipt description according to actual invoice line items (Rent, CAM, or both)
+export const formatReceiptDescription = (itemNamesConcat, billingMonth) => {
+  let monthText = '';
+  if (billingMonth && /^\d{4}-\d{2}$/.test(billingMonth)) {
+    const [y, m] = billingMonth.split('-');
+    const d = new Date(parseInt(y, 10), parseInt(m, 10) - 1, 1);
+    const monthName = d.toLocaleString('en-US', { month: 'long' });
+    monthText = ` for the Month of ${monthName} ${y}`;
+  }
+
+  if (!itemNamesConcat) {
+    return monthText ? `Rent${monthText}` : 'Rental Payment Settlement';
+  }
+
+  const str = String(itemNamesConcat).toLowerCase();
+  const hasRent = str.includes('rent');
+  const hasCam = str.includes('maintenance') || str.includes('cam') || str.includes('common area');
+
+  if (hasRent && hasCam) {
+    return `Rent & CAM Charges${monthText}`;
+  } else if (hasRent) {
+    return `Rent${monthText}`;
+  } else if (hasCam) {
+    return `Common Area Maintenance${monthText}`;
+  } else {
+    const firstItem = itemNamesConcat.split(';;')[0].replace(/ of \w+ \d{4}/i, '').replace(/ for the Month of \w+ \d{4}/i, '').trim();
+    return `${firstItem || 'Rent'}${monthText}`;
+  }
+};
+
 // Calculate default due date as 10th of next month following billing month
 export const getDefaultDueDateForMonth = (monthStr) => {
   if (!monthStr || !/^\d{4}-\d{2}$/.test(monthStr)) {
@@ -168,13 +198,17 @@ export const numberToWordsINR = (paise) => {
  *     - If overdue: 'Overdue by X days'
  */
 export const getInvoiceZohoStatus = (invoice) => {
-  if (!invoice) return { label: 'Draft', variant: 'default', isEmailed: false };
+  if (!invoice) return { label: 'Pending', variant: 'default', isEmailed: false };
 
-  if (invoice.status === 'paid') {
+  if (invoice.status === 'paid' || (invoice.outstanding_amount_paise === 0 && invoice.paid_amount_paise > 0)) {
     return { label: 'Paid', variant: 'paid', isEmailed: invoice.email_status === 'sent' };
   }
 
-  if (invoice.status === 'partially_paid') {
+  if (
+    invoice.status === 'partially_paid' ||
+    invoice.status === 'partial' ||
+    (invoice.paid_amount_paise > 0 && invoice.outstanding_amount_paise > 0)
+  ) {
     return { label: 'Partially Paid', variant: 'partially_paid', isEmailed: invoice.email_status === 'sent' };
   }
 
@@ -182,7 +216,7 @@ export const getInvoiceZohoStatus = (invoice) => {
 
   if (!isEmailed) {
     return {
-      label: 'Draft',
+      label: 'Pending',
       sublabel: 'Not Sent',
       variant: 'default',
       isEmailed: false,

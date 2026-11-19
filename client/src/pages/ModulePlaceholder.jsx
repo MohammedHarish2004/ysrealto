@@ -33,9 +33,11 @@ export const ModulePlaceholder = ({
           </div>
 
           <div className="flex items-center gap-2 mb-2">
-            <Badge variant="info" size="md">
-              {targetPhase}
-            </Badge>
+            {targetPhase && (
+              <Badge variant="info" size="md">
+                {targetPhase}
+              </Badge>
+            )}
             <Badge variant="pending" size="md" dot>
               Module Locked
             </Badge>
@@ -46,7 +48,7 @@ export const ModulePlaceholder = ({
           </h2>
 
           <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-            {description || 'This module is scheduled for implementation in a future phase according to the seven-phase development plan.'}
+            {description || 'This module is scheduled for implementation.'}
           </p>
 
           <div className="w-full bg-slate-50 rounded-xl p-5 border border-slate-200 text-left mb-6">
@@ -62,10 +64,6 @@ export const ModulePlaceholder = ({
                 </li>
               ))}
             </ul>
-          </div>
-
-          <div className="text-xs text-slate-500 bg-blue-50 border border-blue-100 rounded-lg p-3 w-full">
-            Currently running <strong>Phase 1: Project Setup and Dashboard</strong>. Complete Phase 1 and receive approval before starting Phase 2.
           </div>
         </CardBody>
       </Card>

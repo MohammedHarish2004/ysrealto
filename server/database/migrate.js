@@ -57,6 +57,25 @@ export async function runMigrations() {
     // Column already exists
   }
 
+  // Ensure TDS tracking columns exist on invoices table
+  try {
+    await exec("ALTER TABLE invoices ADD COLUMN tds_amount_paise INTEGER DEFAULT 0");
+  } catch (e) {}
+  try {
+    await exec("ALTER TABLE invoices ADD COLUMN tds_refunded_paise INTEGER DEFAULT 0");
+  } catch (e) {}
+  try {
+    await exec("ALTER TABLE invoices ADD COLUMN tds_outstanding_paise INTEGER DEFAULT 0");
+  } catch (e) {}
+
+  // Ensure excess_amount_paise exists on payments_receipts table
+  try {
+    await exec("ALTER TABLE payments_receipts ADD COLUMN excess_amount_paise INTEGER DEFAULT 0");
+  } catch (e) {}
+  try {
+    await exec("ALTER TABLE payments_receipts ADD COLUMN credit_applied_paise INTEGER DEFAULT 0");
+  } catch (e) {}
+
   // Backfill manual generation_type for invoices created manually
   try {
     await run(`

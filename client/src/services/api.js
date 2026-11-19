@@ -132,3 +132,42 @@ export const settingsService = {
   update: (data) => api.put('/settings', data),
   testSmtp: (data) => api.post('/settings/test-smtp', data),
 };
+
+export const receiptService = {
+  getAll: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    return api.get(`/receipts${query ? `?${query}` : ''}`);
+  },
+  getById: (id) => api.get(`/receipts/${id}`),
+  create: (data) => api.post('/receipts', data),
+  update: (id, data) => api.put(`/receipts/${id}`, data),
+  linkInvoice: (id, data) => api.put(`/receipts/${id}/link-invoice`, data),
+  delete: (id) => api.delete(`/receipts/${id}`),
+  sendEmail: (id, data = {}) => api.post(`/receipts/${id}/send-email`, data),
+  bulkSendEmail: (data) => api.post('/receipts/bulk-email', data),
+  getPDFUrl: (id) => `/api/receipts/${id}/pdf`,
+  getCredits: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    return api.get(`/receipts/credits/all${query ? `?${query}` : ''}`);
+  },
+  getCustomerCredits: (customerId, ownerId = null) => {
+    const query = ownerId ? `?owner_id=${ownerId}` : '';
+    return api.get(`/receipts/credits/customer/${customerId}${query}`);
+  },
+};
+
+export const tdsService = {
+  getAll: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    return api.get(`/tds${query ? `?${query}` : ''}`);
+  },
+  updateStatus: (id, status) => api.put(`/tds/${id}/status`, { status }),
+  updateCertificate: (id, data) => api.put(`/tds/${id}/certificate`, data),
+};
+
+export const reportService = {
+  getFinancial: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    return api.get(`/reports/financial${query ? `?${query}` : ''}`);
+  },
+};

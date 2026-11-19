@@ -1,4 +1,5 @@
 # Strict Physical USB Token Detector for Windows
+# ONLY detects when the physical USB hardware token is actually plugged in
 $detected = $false
 $details = ""
 
@@ -7,7 +8,7 @@ try {
     $devices = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object {
         ($_.Status -eq "OK") -and (
             ($_.Class -eq "SmartCardReader") -or
-            ($_.FriendlyName -match "Watchdata|PROXKey|WDIND USB CCID Key|ePass2003|mToken") -or
+            ($_.FriendlyName -match "Watchdata|PROXKey|WDIND USB CCID Key|ePass2003|mToken|SafeNet") -or
             ($_.InstanceId -match "VID_163C|VID_096E|VID_0529|VEN_WDIND")
         )
     }
@@ -22,13 +23,13 @@ try {
         }
     }
 } catch {
-    # Fallback to Win32_PnPEntity with strict status check
+    # Fallback to Win32_PnPEntity with strict status and presence check
     try {
         $pnp = Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object {
             ($_.Status -eq "OK") -and ($_.Present -eq $true) -and (
                 ($_.PNPClass -eq "SmartCardReader") -or
-                ($_.Name -match "Watchdata|WDIND USB CCID Key|PROXKey") -or
-                ($_.DeviceID -match "VID_163C|VID_096E|VEN_WDIND")
+                ($_.Name -match "Watchdata|WDIND USB CCID Key|PROXKey|ePass|mToken") -or
+                ($_.DeviceID -match "VID_163C|VID_096E|VID_0529|VEN_WDIND")
             )
         }
         if ($pnp -and $pnp.Count -gt 0) {
@@ -38,22 +39,9 @@ try {
     } catch {}
 }
 
-# 2. Check if a DSC certificate with private key is actually mounted in the store
-if (-not $detected) {
-    try {
-        $cert = Get-ChildItem "Cert:\CurrentUser\My" -ErrorAction SilentlyContinue | Where-Object {
-            $_.HasPrivateKey -and (
-                $_.Issuer -match "Class 3|CCA|eMudhra|Capricorn|VSign|IDSign|Pantasign|nCode|Sify" -or
-                $_.Subject -match "SERIALNUMBER="
-            )
-        } | Select-Object -First 1
-
-        if ($cert) {
-            $detected = $true
-            $details = $cert.Subject
-        }
-    } catch {}
-}
+# NOTE: We do NOT fallback to Cert:\CurrentUser\My because Windows keeps
+# cached certificate stubs even after the physical USB token is unplugged!
+# Only physical PnP device presence confirms the token is plugged into the USB port.
 
 [PSCustomObject]@{
     connected = $detected

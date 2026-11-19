@@ -7,10 +7,11 @@
   "scripts": {
     "start": "node app.js",
     "dev": "node --watch-path=app.js --watch-path=controllers --watch-path=routes --watch-path=utils --watch-path=config --watch-path=database/migrations app.js",
-    "test": "node test-phase1.js && node test-phase2.js && node test-phase3.js",
+    "test": "node test-phase1.js && node test-phase2.js && node test-phase3.js && node --test tests/phase4.test.js",
     "test:phase1": "node test-phase1.js",
     "test:phase2": "node test-phase2.js",
     "test:phase3": "node test-phase3.js",
+    "test:phase4": "node --test tests/phase4.test.js",
     "migrate": "node database/migrate.js"
   },
   "dependencies": {

@@ -91,6 +91,8 @@ export const Dashboard = ({ isRefreshing, setIsRefreshing }) => {
     totalInvoiceAmountPaise = 0,
     totalPaymentsReceivedPaise = 0,
     totalOutstandingPaise = 0,
+    totalTdsOutstandingPaise = 0,
+    netCashReceivablePaise = 0,
     totalTdsPaise = 0,
     pendingInvoices = 0,
     overdueInvoices = 0,
@@ -110,9 +112,6 @@ export const Dashboard = ({ isRefreshing, setIsRefreshing }) => {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <span className="px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider uppercase bg-blue-500/20 text-blue-300 border border-blue-400/30">
-                Phase 1 Active
-              </span>
               <span className="text-xs text-slate-400">
                 {meta?.currentDate ? `System Date: ${formatDate(meta.currentDate)}` : 'Live System'}
               </span>
@@ -194,27 +193,32 @@ export const Dashboard = ({ isRefreshing, setIsRefreshing }) => {
             badge={<Badge variant="paid" size="sm">Paid</Badge>}
           />
 
-          {/* 6. Total Outstanding */}
+          {/* 6. Net Cash Receivable (Bank) */}
           <StatCard
-            title="Total Outstanding"
-            value={formatINR(totalOutstandingPaise)}
-            subtitle="Uncollected rental dues"
+            title="Net Bank Receivable"
+            value={formatINR(netCashReceivablePaise)}
+            subtitle={`Gross dues ${formatINR(totalOutstandingPaise)} − TDS ${formatINR(totalTdsOutstandingPaise)}`}
             icon={Clock}
             variant="orange"
             badge={
-              totalOutstandingPaise > 0 ? (
-                <Badge variant="pending" size="sm">Due</Badge>
+              netCashReceivablePaise > 0 ? (
+                <Badge variant="pending" size="sm">Bank Cash Due</Badge>
               ) : null
             }
           />
 
-          {/* 7. Total TDS */}
+          {/* 7. Total TDS Outstanding */}
           <StatCard
-            title="Total TDS"
-            value={formatINR(totalTdsPaise)}
-            subtitle="Withholding tax deducted"
+            title="Total TDS Outstanding"
+            value={formatINR(totalTdsOutstandingPaise)}
+            subtitle={`Tracked in TDS Page (Total: ${formatINR(totalTdsPaise)})`}
             icon={Percent}
-            variant="slate"
+            variant="purple"
+            badge={
+              totalTdsOutstandingPaise > 0 ? (
+                <Badge variant="default" size="sm">TDS Credit</Badge>
+              ) : null
+            }
           />
 
           {/* 8. Pending Invoices */}
@@ -263,7 +267,7 @@ export const Dashboard = ({ isRefreshing, setIsRefreshing }) => {
               <EmptyState
                 icon={FileText}
                 title="No invoices created yet"
-                description="Invoices will appear here automatically when generated in Phase 3."
+                description="Invoices will appear here automatically when generated."
               />
             ) : (
               <div className="overflow-x-auto">
@@ -323,7 +327,7 @@ export const Dashboard = ({ isRefreshing, setIsRefreshing }) => {
               <EmptyState
                 icon={Receipt}
                 title="No payments recorded yet"
-                description="Payment receipts and TDS deductions will appear here once Phase 4 is implemented."
+                description="Payment receipts and TDS deductions will appear here once recorded."
               />
             ) : (
               <div className="overflow-x-auto">
@@ -340,21 +344,21 @@ export const Dashboard = ({ isRefreshing, setIsRefreshing }) => {
                   <tbody className="divide-y divide-slate-100">
                     {recentPayments.map((pmt) => (
                       <tr key={pmt.id} className="hover:bg-slate-50/80 transition">
-                        <td className="px-5 py-3.5 font-medium text-slate-900">
+                        <td className="px-5 py-3.5 font-bold text-slate-900 font-mono">
                           {pmt.receipt_number}
                         </td>
                         <td className="px-5 py-3.5">
                           <p className="font-semibold text-slate-800">{pmt.customer_name}</p>
-                          <p className="text-[11px] text-slate-500">Ref: {pmt.invoice_number}</p>
+                          <p className="text-[11px] text-slate-500">Ref: {pmt.invoice_number || 'Direct Payment'}</p>
                         </td>
                         <td className="px-5 py-3.5">
                           <p className="text-slate-800">{pmt.payment_mode}</p>
                           <p className="text-[11px] text-slate-500">{formatDate(pmt.payment_date)}</p>
                         </td>
-                        <td className="px-5 py-3.5 text-right font-semibold text-emerald-700">
-                          {formatINR(pmt.payment_amount_paise)}
+                        <td className="px-5 py-3.5 text-right font-bold text-emerald-700">
+                          {formatINR(pmt.amount_received_paise || pmt.payment_amount_paise)}
                         </td>
-                        <td className="px-5 py-3.5 text-right text-slate-600">
+                        <td className="px-5 py-3.5 text-right text-amber-700 font-semibold">
                           {formatINR(pmt.tds_amount_paise)}
                         </td>
                       </tr>

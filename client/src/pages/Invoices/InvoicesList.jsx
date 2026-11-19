@@ -19,6 +19,7 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
+  Receipt,
 } from 'lucide-react';
 import { invoiceService, customerService, ownerService } from '../../services/api';
 import { Card, CardHeader, CardBody } from '../../components/Card';
@@ -35,6 +36,7 @@ import CreateInvoiceModal from './CreateInvoiceModal';
 import InvoiceDetailModal from './InvoiceDetailModal';
 import { SendEmailModal } from './SendEmailModal';
 import { BulkEmailModal } from './BulkEmailModal';
+import { RecordPaymentModal } from '../Receipts/RecordPaymentModal';
 
 export const InvoicesList = () => {
   const [invoices, setInvoices] = useState([]);
@@ -54,6 +56,7 @@ export const InvoicesList = () => {
   const [batchSigning, setBatchSigning] = useState(false);
   const [signingInvoiceId, setSigningInvoiceId] = useState(null);
   const [selectedIds, setSelectedIds] = useState(new Set());
+  const [isSelectAllMode, setIsSelectAllMode] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [sortConfig, setSortConfig] = useState({
     key: 'id',
@@ -79,6 +82,7 @@ export const InvoicesList = () => {
   const [selectedInvoiceId, setSelectedInvoiceId] = useState(null);
   const [emailInvoiceId, setEmailInvoiceId] = useState(null);
   const [isBulkEmailOpen, setIsBulkEmailOpen] = useState(false);
+  const [paymentInvoice, setPaymentInvoice] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState({
     isOpen: false,
     title: '',
@@ -146,6 +150,7 @@ export const InvoicesList = () => {
 
   useEffect(() => {
     setSelectedIds(new Set());
+    setIsSelectAllMode(false);
     fetchInvoices();
   }, [fetchInvoices]);
 
@@ -235,6 +240,7 @@ export const InvoicesList = () => {
       if (signedCount > 0) {
         toast.success(`Successfully digitally signed ${signedCount} of ${total} invoice(s)!`);
         setSelectedIds(new Set());
+        setIsSelectAllMode(false);
         fetchInvoices();
         checkToken();
       }
@@ -265,15 +271,19 @@ export const InvoicesList = () => {
     });
   };
 
-  // When one or more invoices are selected, lock view to that tenant to prevent email overlap
+  // Track selected invoices
   const selectedInvoicesList = invoices.filter((inv) => selectedIds.has(inv.id));
-  const focusedCustomerId = selectedInvoicesList.length > 0 ? selectedInvoicesList[0].customer_id : null;
-  const focusedCustomerName = selectedInvoicesList.length > 0
+  const uniqueCustomerIds = new Set(selectedInvoicesList.map((inv) => inv.customer_id));
+  const isSingleTenant = uniqueCustomerIds.size === 1 && selectedInvoicesList.length > 0;
+  const focusedCustomerId = !isSelectAllMode && isSingleTenant ? selectedInvoicesList[0].customer_id : null;
+  const focusedCustomerName = isSingleTenant
     ? (selectedInvoicesList[0].company_name || selectedInvoicesList[0].customer_name || 'Selected Tenant')
     : '';
 
-  // Filter displayed invoices: if a customer is selected, ONLY show invoices for that customer
-  const displayedInvoices = focusedCustomerId
+  // Filter displayed invoices:
+  // - When a single customer row is clicked, hide other companies (like before) so user can focus on that customer
+  // - When "Select All" is clicked or multiple customers are selected, NEVER hide other companies (keep all visible)
+  const displayedInvoices = (!isSelectAllMode && focusedCustomerId)
     ? invoices.filter((inv) => inv.customer_id === focusedCustomerId)
     : invoices;
 
@@ -282,10 +292,10 @@ export const InvoicesList = () => {
       if (prev.key === key) {
         return {
           key,
-          direction: prev.direction === 'asc' ? 'desc' : 'asc',
+          direction: prev.direction === 'desc' ? 'asc' : 'desc',
         };
       }
-      return { key, direction: 'asc' };
+      return { key, direction: 'desc' }; // Latest / highest first on first click
     });
   };
 
@@ -298,6 +308,7 @@ export const InvoicesList = () => {
       if (sortConfig.key === 'id') {
         aVal = Number(a.id || 0);
         bVal = Number(b.id || 0);
+        return sortConfig.direction === 'asc' ? aVal - bVal : bVal - aVal;
       } else if (sortConfig.key === 'tenant') {
         aVal = a.company_name || a.customer_name || '';
         bVal = b.company_name || b.customer_name || '';
@@ -307,6 +318,12 @@ export const InvoicesList = () => {
       } else if (sortConfig.key === 'amount') {
         aVal = Number(a.total_amount_paise || 0);
         bVal = Number(b.total_amount_paise || 0);
+      } else if (sortConfig.key === 'paid_amount') {
+        aVal = Number(a.paid_amount_paise || 0);
+        bVal = Number(b.paid_amount_paise || 0);
+      } else if (sortConfig.key === 'tds') {
+        aVal = Number(a.tds_amount_paise || 0);
+        bVal = Number(b.tds_amount_paise || 0);
       } else if (sortConfig.key === 'date') {
         aVal = a.invoice_date || a.created_at || '';
         bVal = b.invoice_date || b.created_at || '';
@@ -317,20 +334,38 @@ export const InvoicesList = () => {
         aVal = `${a.status || ''}_${a.email_status || ''}`;
         bVal = `${b.status || ''}_${b.email_status || ''}`;
       } else if (sortConfig.key === 'invoice_number') {
-        return sortConfig.direction === 'asc'
-          ? String(aVal || '').localeCompare(String(bVal || ''), undefined, { numeric: true, sensitivity: 'base' })
-          : String(bVal || '').localeCompare(String(aVal || ''), undefined, { numeric: true, sensitivity: 'base' });
+        const parseNum = (str) => {
+          const match = String(str || '').match(/^(\d+)(.*)$/);
+          return match ? { num: parseInt(match[1], 10), suffix: match[2] || '' } : { num: 0, suffix: String(str || '') };
+        };
+        const rA = parseNum(aVal);
+        const rB = parseNum(bVal);
+        if (rA.num !== rB.num) {
+          return sortConfig.direction === 'asc' ? rA.num - rB.num : rB.num - rA.num;
+        }
+        if (rA.suffix !== rB.suffix) {
+          return sortConfig.direction === 'asc'
+            ? rA.suffix.localeCompare(rB.suffix)
+            : rB.suffix.localeCompare(rA.suffix);
+        }
+        return Number(b.id || 0) - Number(a.id || 0);
       }
 
       if (typeof aVal === 'number' && typeof bVal === 'number') {
-        return sortConfig.direction === 'asc' ? aVal - bVal : bVal - aVal;
+        if (aVal !== bVal) {
+          return sortConfig.direction === 'asc' ? aVal - bVal : bVal - aVal;
+        }
+        return Number(b.id || 0) - Number(a.id || 0);
       }
 
       const strA = String(aVal || '').toLowerCase();
       const strB = String(bVal || '').toLowerCase();
-      return sortConfig.direction === 'asc'
-        ? strA.localeCompare(strB, undefined, { numeric: true })
-        : strB.localeCompare(strA, undefined, { numeric: true });
+      if (strA !== strB) {
+        return sortConfig.direction === 'asc'
+          ? strA.localeCompare(strB, undefined, { numeric: true })
+          : strB.localeCompare(strA, undefined, { numeric: true });
+      }
+      return Number(b.id || 0) - Number(a.id || 0);
     });
     return sorted;
   }, [displayedInvoices, sortConfig]);
@@ -362,15 +397,22 @@ export const InvoicesList = () => {
     );
   };
 
+  const handleClearSelection = () => {
+    setSelectedIds(new Set());
+    setIsSelectAllMode(false);
+  };
+
   const handleSelectAll = (e) => {
     if (e.target.checked) {
-      setSelectedIds(new Set(sortedInvoices.map((inv) => inv.id)));
+      setIsSelectAllMode(true);
+      setSelectedIds(new Set(invoices.map((inv) => inv.id)));
     } else {
-      setSelectedIds(new Set());
+      handleClearSelection();
     }
   };
 
   const handleToggleRow = (id) => {
+    setIsSelectAllMode(false);
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) {
@@ -395,7 +437,7 @@ export const InvoicesList = () => {
           const res = await invoiceService.bulkDelete(Array.from(selectedIds));
           if (res && res.success) {
             toast.success(res.message);
-            setSelectedIds(new Set());
+            handleClearSelection();
             fetchInvoices();
           }
         } catch (err) {
@@ -422,6 +464,60 @@ export const InvoicesList = () => {
   const handleDownloadPDF = (inv) => {
     const url = invoiceService.getPDFUrl(inv.id);
     window.open(url, '_blank');
+  };
+
+  const handleExportFiltered = () => {
+    if (sortedInvoices.length === 0) {
+      toast.info('No invoices to export with current filters');
+      return;
+    }
+
+    const headers = [
+      'Invoice #',
+      'Invoice Date',
+      'Billing Month',
+      'Tenant / Company Name',
+      'Tenant Email',
+      'Co-Owner Name',
+      'Owner Suffix',
+      'Total Amount (INR)',
+      'Paid Amount (INR)',
+      'Outstanding Due (INR)',
+      'Payment Status',
+      'Signature Status',
+      'Email Status',
+      'Linked Receipt #',
+    ];
+
+    const rows = sortedInvoices.map((inv) => [
+      `"${inv.invoice_number || ''}"`,
+      `"${inv.invoice_date || ''}"`,
+      `"${inv.billing_month || ''}"`,
+      `"${(inv.customer_company_name || inv.customer_name || '').replace(/"/g, '""')}"`,
+      `"${(inv.customer_email || '').replace(/"/g, '""')}"`,
+      `"${(inv.owner_name || '').replace(/"/g, '""')}"`,
+      `"${inv.owner_suffix || ''}"`,
+      ((inv.total_amount_paise || 0) / 100).toFixed(2),
+      ((inv.paid_amount_paise || 0) / 100).toFixed(2),
+      ((inv.outstanding_amount_paise || 0) / 100).toFixed(2),
+      `"${inv.status || 'pending'}"`,
+      `"${inv.signature_status || 'unsigned'}"`,
+      `"${inv.email_status || 'unsent'}"`,
+      `"${inv.linked_receipt_number || ''}"`,
+    ]);
+
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((row) => row.join(','))].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const today = new Date().toISOString().split('T')[0];
+    link.href = url;
+    link.download = `Invoices_${today}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${sortedInvoices.length} invoice(s) to Excel/CSV`);
   };
 
   const hasActiveFilters = Boolean(
@@ -473,6 +569,16 @@ export const InvoicesList = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            variant="outline"
+            size="sm"
+            icon={Download}
+            onClick={handleExportFiltered}
+            title="Export currently filtered invoices to Excel / CSV"
+          >
+            Export ({sortedInvoices.length})
+          </Button>
+
           <Button
             variant="outline"
             size="sm"
@@ -652,6 +758,7 @@ export const InvoicesList = () => {
               >
                 <option value="all">All Statuses</option>
                 <option value="pending">Pending</option>
+                <option value="partially_paid">Partially Paid</option>
                 <option value="paid">Paid</option>
                 <option value="overdue">Overdue</option>
               </select>
@@ -699,18 +806,31 @@ export const InvoicesList = () => {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setSelectedIds(new Set())}
+                    onClick={handleClearSelection}
                   >
                     Clear
                   </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    icon={Mail}
-                    onClick={handleBulkEmailOpen}
-                  >
-                    Send Email ({selectedIds.size})
-                  </Button>
+                  {isSingleTenant ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={Mail}
+                      onClick={handleBulkEmailOpen}
+                    >
+                      Send Email ({selectedIds.size})
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      icon={Mail}
+                      disabled={true}
+                      className="opacity-50 cursor-not-allowed text-slate-400 border-slate-300"
+                      title="Bulk email is blocked when multiple companies are selected. Please select one customer to send email."
+                    >
+                      Send Email (Blocked)
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
@@ -741,16 +861,21 @@ export const InvoicesList = () => {
               <div className="flex items-center gap-2.5 flex-wrap">
                 <span className="font-bold text-amber-950 flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                  {selectedIds.size} of {displayedInvoices.length} selected for:
+                  {isSingleTenant
+                    ? `${selectedIds.size} of ${displayedInvoices.length} selected for:`
+                    : `${selectedIds.size} of ${displayedInvoices.length} invoice(s) selected`}
                 </span>
-                <span className="font-bold text-blue-900 bg-blue-100/90 border border-blue-300 px-2.5 py-0.5 rounded-full">
-                  {focusedCustomerName}
-                </span>
-                {invoices.length > displayedInvoices.length && (
+                {isSingleTenant && focusedCustomerName && (
+                  <span className="font-bold text-blue-900 bg-blue-100/90 border border-blue-300 px-2.5 py-0.5 rounded-full">
+                    {focusedCustomerName}
+                  </span>
+                )}
+                {isSingleTenant && invoices.length > displayedInvoices.length && (
                   <span className="text-amber-800/90 text-[11px] font-medium bg-amber-100/80 px-2 py-0.5 rounded border border-amber-200">
                     {invoices.length - displayedInvoices.length} other company invoice(s) hidden to prevent overlap
                   </span>
                 )}
+             
                 {selectedIds.size < displayedInvoices.length && (
                   <button
                     type="button"
@@ -762,41 +887,13 @@ export const InvoicesList = () => {
                 )}
                 <button
                   type="button"
-                  onClick={() => setSelectedIds(new Set())}
+                  onClick={handleClearSelection}
                   className="text-slate-600 underline hover:text-slate-900 cursor-pointer font-medium ml-1"
                 >
                   Clear (show all {invoices.length} invoices)
                 </button>
               </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon={Mail}
-                  onClick={handleBulkEmailOpen}
-                >
-                  Send Email ({selectedIds.size})
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  icon={ShieldCheck}
-                  onClick={handleBulkSign}
-                  isLoading={batchSigning}
-                  className="text-emerald-700 border-emerald-300 hover:bg-emerald-50 bg-white"
-                >
-                  Sign Invoices ({selectedIds.size})
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  icon={Trash2}
-                  isLoading={bulkDeleting}
-                  onClick={handleBulkDelete}
-                >
-                  Delete Selected ({selectedIds.size})
-                </Button>
-              </div>
+              
             </div>
           )}
           {loading ? (
@@ -837,7 +934,9 @@ export const InvoicesList = () => {
                     <th className="px-5 py-3">{renderSortHeader('Date', 'date')}</th>
                     <th className="px-5 py-3">{renderSortHeader('Tenant', 'tenant')}</th>
                     <th className="px-5 py-3">{renderSortHeader('Co-Owner', 'owner')}</th>
-                    <th className="px-5 py-3 text-right">{renderSortHeader('Amount', 'amount', 'right')}</th>
+                    <th className="px-5 py-3 text-right">{renderSortHeader('Total Amount', 'amount', 'right')}</th>
+                    <th className="px-5 py-3 text-right">{renderSortHeader('Paid Amount', 'paid_amount', 'right')}</th>
+                    <th className="px-5 py-3 text-right">{renderSortHeader('TDS', 'tds', 'right')}</th>
                     <th className="px-5 py-3">{renderSortHeader('Signature', 'signature')}</th>
                     <th className="px-5 py-3 min-w-[220px] whitespace-nowrap">{renderSortHeader('Status', 'status')}</th>
                     <th className="px-5 py-3 text-right">Actions</th>
@@ -906,16 +1005,31 @@ export const InvoicesList = () => {
                         </div>
                       </td>
 
-                      {/* Owner Share Amount */}
-                      <td className="px-5 py-3 text-right">
+                      {/* Total Amount */}
+                      <td className="px-5 py-3 text-right whitespace-nowrap">
                         <span className="font-mono font-bold text-slate-900 block">
                           {formatINR(inv.total_amount_paise)}
                         </span>
-                        {inv.paid_amount_paise > 0 && (
-                          <span className="text-[10px] text-emerald-600 block">
-                            Paid: {formatINR(inv.paid_amount_paise)}
+                      </td>
+
+                      {/* Paid Amount */}
+                      <td className="px-5 py-3 text-right whitespace-nowrap">
+                        {inv.paid_amount_paise > 0 ? (
+                          <span className="font-mono font-bold text-emerald-700 block">
+                            {formatINR(inv.paid_amount_paise)}
+                          </span>
+                        ) : (
+                          <span className="font-mono font-medium text-slate-400 block">
+                            ₹0.00
                           </span>
                         )}
+                      </td>
+
+                      {/* TDS Amount */}
+                      <td className="px-5 py-3 text-right whitespace-nowrap">
+                        <span className="font-mono font-medium text-amber-800 block">
+                          {formatINR(inv.tds_amount_paise || 0)}
+                        </span>
                       </td>
 
                       {/* Signature Status */}
@@ -1002,6 +1116,27 @@ export const InvoicesList = () => {
                           >
                             <Mail className="w-4 h-4" />
                           </button>
+                          <button
+                            onClick={() => {
+                              if (inv.status === 'paid' || inv.outstanding_amount_paise === 0) {
+                                toast.info(`Invoice ${inv.invoice_number} is already fully paid`);
+                                return;
+                              }
+                              setPaymentInvoice(inv);
+                            }}
+                            className={`p-1.5 rounded transition ${
+                              inv.status === 'paid' || inv.outstanding_amount_paise === 0
+                                ? 'text-slate-300 cursor-not-allowed opacity-50'
+                                : 'text-slate-400 hover:text-amber-600 hover:bg-amber-50'
+                            }`}
+                            title={
+                              inv.status === 'paid' || inv.outstanding_amount_paise === 0
+                                ? 'Invoice is fully paid (Receipt already recorded)'
+                                : 'Record Payment Receipt (TDS 31.2%)'
+                            }
+                          >
+                            <Receipt className="w-4 h-4" />
+                          </button>
                           {(inv.status === 'pending' || inv.status === 'overdue') && inv.paid_amount_paise === 0 && (
                             <button
                               onClick={() => handleDeleteInvoice(inv)}
@@ -1063,9 +1198,17 @@ export const InvoicesList = () => {
         invoiceIds={Array.from(selectedIds)}
         onClose={() => setIsBulkEmailOpen(false)}
         onSuccess={() => {
-          setSelectedIds(new Set());
+          handleClearSelection();
           fetchInvoices();
         }}
+      />
+
+      {/* Record Payment Modal */}
+      <RecordPaymentModal
+        isOpen={!!paymentInvoice}
+        initialInvoice={paymentInvoice}
+        onClose={() => setPaymentInvoice(null)}
+        onSuccess={() => fetchInvoices()}
       />
 
       {/* Delete Confirm Dialog */}

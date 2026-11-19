@@ -30,27 +30,49 @@ export const getDashboardStats = async (req, res) => {
     const totalInvoicesAll = allInvoicesResult?.count || 0;
     const totalInvoiceAmountPaise = allInvoicesResult?.total_paise || 0;
 
-    // 5. Total Payments Received
+    // 5. Total Payments Received & Total TDS (from payments_receipts)
     const paymentsResult = await get(
-      'SELECT COUNT(*) as count, COALESCE(SUM(payment_amount_paise), 0) as received_paise, COALESCE(SUM(tds_amount_paise), 0) as tds_paise FROM payments'
+      `SELECT 
+        COUNT(*) as count, 
+        COALESCE(SUM(amount_received_paise), 0) as received_paise,
+        COALESCE(SUM(total_settlement_paise), 0) as settled_paise,
+        COALESCE(SUM(tds_amount_paise), 0) as tds_paise 
+       FROM payments_receipts`
     );
     const totalPaymentsReceivedPaise = paymentsResult?.received_paise || 0;
 
-    // 6. Total Outstanding
+    // 6. Total Outstanding (Gross)
     const totalOutstandingPaise = allInvoicesResult?.outstanding_paise || 0;
 
-    // 7. Total TDS
-    const totalTdsPaise = paymentsResult?.tds_paise || 0;
+    // 7. Total TDS & Outstanding TDS (from tds_records)
+    const tdsStatsResult = await get(`
+      SELECT 
+        COALESCE(SUM(tds_amount_paise), 0) as total_tds_paise,
+        COALESCE(SUM(outstanding_amount_paise), 0) as outstanding_tds_paise
+      FROM tds_records
+    `);
+    const totalTdsPaise = tdsStatsResult?.total_tds_paise || 0;
+    const totalTdsOutstandingPaise = tdsStatsResult?.outstanding_tds_paise || 0;
 
-    // 8. Pending Invoices (pending or partially_paid)
+    // 8. Net Cash Receivable into Bank (Gross Outstanding - Outstanding TDS)
+    const netCashReceivablePaise = Math.max(0, totalOutstandingPaise - totalTdsOutstandingPaise);
+
+    // 8. Pending Invoices (any unpaid invoice awaiting payment whose due date hasn't passed)
     const pendingResult = await get(
-      'SELECT COUNT(*) as count FROM invoices WHERE status IN ("pending", "partially_paid")'
+      `SELECT COUNT(*) as count FROM invoices 
+       WHERE status NOT IN ('paid', 'cancelled') 
+         AND (outstanding_amount_paise > 0 OR paid_amount_paise < total_amount_paise)
+         AND (due_date IS NULL OR due_date >= ?)`,
+      [today]
     );
     const pendingInvoices = pendingResult?.count || 0;
 
-    // 9. Overdue Invoices (not paid or cancelled, and due_date < today)
+    // 9. Overdue Invoices (any unpaid invoice whose due_date < today)
     const overdueResult = await get(
-      'SELECT COUNT(*) as count FROM invoices WHERE status NOT IN ("paid", "cancelled") AND due_date < ?',
+      `SELECT COUNT(*) as count FROM invoices 
+       WHERE status NOT IN ('paid', 'cancelled') 
+         AND (outstanding_amount_paise > 0 OR paid_amount_paise < total_amount_paise)
+         AND due_date IS NOT NULL AND due_date < ?`,
       [today]
     );
     const overdueInvoices = overdueResult?.count || 0;
@@ -67,15 +89,18 @@ export const getDashboardStats = async (req, res) => {
        LIMIT 5`
     );
 
-    // Recent Payments (limit 5)
+    // Recent Payments (limit 5) from payments_receipts
     const recentPayments = await all(
-      `SELECT p.id, p.receipt_number, p.payment_date, p.payment_mode,
-              p.payment_amount_paise, p.tds_amount_paise, p.total_credit_paise,
-              i.invoice_number, c.company_name as customer_name
-       FROM payments p
-       LEFT JOIN invoices i ON p.invoice_id = i.id
-       LEFT JOIN customers c ON i.customer_id = c.id
-       ORDER BY p.payment_date DESC, p.created_at DESC
+      `SELECT pr.id, pr.receipt_number, pr.payment_date, pr.payment_mode,
+              pr.amount_received_paise, pr.amount_received_paise as payment_amount_paise,
+              pr.total_settlement_paise, pr.tds_amount_paise,
+              i.invoice_number, c.company_name as customer_name,
+              o.name as owner_name, o.invoice_suffix as owner_suffix
+       FROM payments_receipts pr
+       LEFT JOIN invoices i ON pr.invoice_id = i.id
+       LEFT JOIN customers c ON pr.customer_id = c.id
+       LEFT JOIN owners o ON pr.owner_id = o.id
+       ORDER BY pr.id DESC
        LIMIT 5`
     );
 
@@ -87,6 +112,7 @@ export const getDashboardStats = async (req, res) => {
        LEFT JOIN customers c ON i.customer_id = c.id
        LEFT JOIN owners o ON i.owner_id = o.id
        WHERE i.status NOT IN ("paid", "cancelled")
+         AND (i.outstanding_amount_paise > 0 OR i.paid_amount_paise < i.total_amount_paise)
        ORDER BY i.due_date ASC
        LIMIT 5`
     );
@@ -119,6 +145,8 @@ export const getDashboardStats = async (req, res) => {
           totalInvoiceAmountPaise,
           totalPaymentsReceivedPaise,
           totalOutstandingPaise,
+          totalTdsOutstandingPaise,
+          netCashReceivablePaise,
           totalTdsPaise,
           pendingInvoices,
           overdueInvoices,

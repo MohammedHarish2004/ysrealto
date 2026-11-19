@@ -19,7 +19,7 @@ export const BulkEmailModal = ({ isOpen, invoiceIds = [], onClose, onSuccess }) 
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
 
-  const [fromAddress, setFromAddress] = useState('rental@ysrialto.com');
+  const [fromAddress, setFromAddress] = useState('');
   const [toEmail, setToEmail] = useState('');
   const [ccEmail, setCcEmail] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -57,7 +57,7 @@ export const BulkEmailModal = ({ isOpen, invoiceIds = [], onClose, onSuccess }) 
       const res = await invoiceService.getBulkEmailPreview(invoiceIds);
       if (res && res.success && res.data) {
         const d = res.data;
-        setFromAddress(d.from || 'rental@ysrialto.com');
+        setFromAddress(d.from || '');
         setToEmail(d.to || '');
         setCustomerName(d.customer_name || '');
         setSubject(d.subject || '');

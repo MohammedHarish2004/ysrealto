@@ -103,7 +103,7 @@ export const MasterLogsList = () => {
             <div className="space-y-1">
               <span className="font-semibold text-slate-800">{parsed.company_name || ''}</span>
               {parsed.changes.map((chg, idx) => (
-                <div key={idx} className="text-slate-700 bg-slate-50 px-2 py-0.5 rounded border border-slate-200 inline-block mr-1">
+                <div key={idx} className="text-slate-700 bg-slate-50 px-2 py-0.5 rounded border border-slate-200  mr-1">
                   {chg}
                 </div>
               ))}
@@ -126,7 +126,6 @@ export const MasterLogsList = () => {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">Master Activity Logs</h1>
-            <Badge variant="info" size="sm">Phase 2 Active</Badge>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Audit trail of master data revisions, customer modifications, and financial changes
@@ -247,7 +246,7 @@ export const MasterLogsList = () => {
                           {log.action}
                         </Badge>
                       </td>
-                      <td className="px-5 py-3 text-slate-700 font-sans text-xs max-w-lg leading-relaxed">
+                      <td className="px-5 py-3 text-slate-700 font-sans text-xs ">
                         {parseDetails(log.details)}
                       </td>
                       <td className="px-5 py-3 text-right">

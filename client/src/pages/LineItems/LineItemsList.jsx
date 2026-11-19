@@ -105,7 +105,6 @@ export const LineItemsList = () => {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">Line Items Catalog</h1>
-            <Badge variant="info" size="sm">Phase 2 Active</Badge>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Manage reusable rental heads such as Rent, CMS, and associated standard descriptions

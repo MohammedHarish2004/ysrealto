@@ -160,7 +160,6 @@ export const CustomersList = () => {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">Customer Tenants</h1>
-            <Badge variant="info" size="sm">Phase 2 Active</Badge>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Manage tenants, permanent invoice base numbering, recurring monthly rental charges, and live multi-owner equal distribution

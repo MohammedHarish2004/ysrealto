@@ -20,7 +20,7 @@ export const SendEmailModal = ({ isOpen, invoiceId, onClose, onSuccess }) => {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
 
-  const [fromAddress, setFromAddress] = useState('rental@ysrialto.com');
+  const [fromAddress, setFromAddress] = useState('');
   const [toEmail, setToEmail] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [subject, setSubject] = useState('');
@@ -55,7 +55,7 @@ export const SendEmailModal = ({ isOpen, invoiceId, onClose, onSuccess }) => {
       const res = await invoiceService.getEmailPreview(invoiceId);
       if (res && res.success && res.data) {
         const d = res.data;
-        setFromAddress(d.from || 'rental@ysrialto.com');
+        setFromAddress(d.from || '');
         setToEmail(d.to || '');
         setCustomerName(d.customer_name || '');
         setSubject(d.subject || '');

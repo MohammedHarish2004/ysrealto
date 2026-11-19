@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { paiseToRupees, formatINR, numberToWordsINR } from './currency.js';
+import { get } from '../database/db.js';
 import { config } from '../config/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -32,7 +33,7 @@ const formatDate = (dateStr) => {
  * Generate Invoice PDF matching Y's Rialto format exactly
  */
 export const generateInvoicePDF = async (invoiceData, dscSettings = {}) => {
-  return new Promise((resolve, reject) => {
+  return new Promise(async (resolve, reject) => {
     try {
       const {
         invoice_number,
@@ -42,10 +43,18 @@ export const generateInvoicePDF = async (invoiceData, dscSettings = {}) => {
         period_to,
         billing_month,
         total_amount_paise,
+        tds_amount_paise = 0,
         customer_snapshot,
         owner_snapshot,
         items = [],
       } = invoiceData;
+
+      // Fetch TDS rate dynamically from settings
+      let tdsRatePct = 31.2;
+      try {
+        const tdsRateSetting = await get("SELECT value FROM settings WHERE key = 'default_tds_rate'");
+        tdsRatePct = parseFloat(tdsRateSetting?.value || '31.2');
+      } catch (e) { /* fallback to 31.2 */ }
 
       const year = billing_month ? billing_month.split('-')[0] : '2026';
       const month = billing_month ? billing_month.split('-')[1] : '10';
@@ -58,8 +67,10 @@ export const generateInvoicePDF = async (invoiceData, dscSettings = {}) => {
       const dirPath = path.resolve(config.storageDir, 'invoices', year, month);
       fs.mkdirSync(dirPath, { recursive: true });
 
+      const ownerWords = (owner_snapshot?.name || '').trim().split(/\s+/).filter(Boolean);
+      const ownerFirstTwo = (ownerWords.length >= 2 ? `${ownerWords[0]} ${ownerWords[1]}` : (ownerWords[0] || 'Owner')).replace(/[\\/:*?"<>|]/g, '');
       const safeInvoiceNum = String(invoice_number).replace(/[^a-zA-Z0-9_-]/g, '_');
-      const pdfFilename = `${safeInvoiceNum}_${shortMonthStr}_${year}.pdf`;
+      const pdfFilename = `${safeInvoiceNum}_${ownerFirstTwo}_${shortMonthStr}_${year}.pdf`;
       const filePath = path.resolve(dirPath, pdfFilename);
       const writeStream = fs.createWriteStream(filePath);
 
@@ -251,48 +262,55 @@ export const generateInvoicePDF = async (invoiceData, dscSettings = {}) => {
         rowY += rowHeight;
       });
 
+      // Calculations for totals and TDS
+      const totalRupees = paiseToRupees(total_amount_paise || 0);
+      const effectiveTdsPaise = tds_amount_paise > 0 ? tds_amount_paise : Math.round((total_amount_paise || 0) * (tdsRatePct / 100));
+      const tdsRupees = paiseToRupees(effectiveTdsPaise);
+      const netPayablePaise = Math.max(0, (total_amount_paise || 0) - effectiveTdsPaise);
+      const netPayableRupees = paiseToRupees(netPayablePaise);
+
+      const formattedTotal = totalRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const formattedTds = tdsRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const formattedNet = netPayableRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
       // 6. Bottom Totals & Signature Block
-      const bottomStartY = rowY;
+      const bottomStartY = rowY + 14;
       const rightBoxWidth = 200;
       const rightBoxX = pageLeft + pageWidth - rightBoxWidth;
       const leftBoxWidth = pageWidth - rightBoxWidth;
 
-      const totalRupees = paiseToRupees(total_amount_paise || 0);
-      const formattedTotal = totalRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      let currentRightY = bottomStartY;
+      const rowH = 18;
 
       // Sub Total row
-      doc.rect(rightBoxX, bottomStartY, rightBoxWidth, 20).strokeColor(borderColor).stroke();
-      doc.fontSize(8).font(fontReg).fillColor(black).text('Sub Total', rightBoxX + 10, bottomStartY + 6);
-      doc.text(formattedTotal, rightBoxX + 70, bottomStartY + 6, { width: rightBoxWidth - 80, align: 'right' });
+      doc.rect(rightBoxX, currentRightY, rightBoxWidth, rowH).strokeColor(borderColor).stroke();
+      doc.fontSize(8).font(fontReg).fillColor(black).text('Sub Total', rightBoxX + 10, currentRightY + 5);
+      doc.text(formattedTotal, rightBoxX + 70, currentRightY + 5, { width: rightBoxWidth - 80, align: 'right' });
+      currentRightY += rowH;
 
-      // Total row (with official Rupee symbol ₹)
-      doc.rect(rightBoxX, bottomStartY + 20, rightBoxWidth, 20).strokeColor(borderColor).stroke();
-      doc.fontSize(8.5).font(fontBold).fillColor(black).text('Total', rightBoxX + 10, bottomStartY + 26);
-      doc.text(`₹ ${formattedTotal}`, rightBoxX + 70, bottomStartY + 26, { width: rightBoxWidth - 80, align: 'right' });
+      // Total row
+      doc.rect(rightBoxX, currentRightY, rightBoxWidth, rowH).strokeColor(borderColor).stroke();
+      doc.fontSize(8.5).font(fontBold).fillColor(black).text('Total', rightBoxX + 10, currentRightY + 5);
+      doc.text(`₹ ${formattedTotal}`, rightBoxX + 70, currentRightY + 5, { width: rightBoxWidth - 80, align: 'right' });
+      currentRightY += rowH;
 
-      // Balance Due row (with official Rupee symbol ₹)
-      doc.rect(rightBoxX, bottomStartY + 40, rightBoxWidth, 22).strokeColor(borderColor).stroke();
-      doc.fontSize(8.5).font(fontBold).fillColor(black).text('Balance Due', rightBoxX + 10, bottomStartY + 47);
-      doc.text(`₹ ${formattedTotal}`, rightBoxX + 70, bottomStartY + 47, { width: rightBoxWidth - 80, align: 'right' });
-
-      // Authorized Signature Box (Below Balance Due)
-      const sigBoxY = bottomStartY + 62;
-      const sigBoxHeight = 85;
+      // Authorized Signature Box (Below Total)
+      const sigBoxY = currentRightY + 4;
+      const sigBoxHeight = 78;
       doc.rect(rightBoxX, sigBoxY, rightBoxWidth, sigBoxHeight).strokeColor(borderColor).stroke();
 
       const isSigned = invoiceData.signature_status === 'signed' || dscSettings.is_signed === true;
       const signerName = dscSettings.dsc_signer_name || 'MOHAMMED MAAZIN YASER';
 
       if (isSigned) {
-        // Plain text digital signature (NO FAKE DRAWN GREEN TICK - Nitro/Acrobat handles validation)
         const signTextX = rightBoxX + 12;
-        doc.fontSize(7).font(fontReg).fillColor(gray).text('Digitally signed by', signTextX, sigBoxY + 14);
-        doc.fontSize(8).font(fontBold).fillColor(black).text(signerName, signTextX, sigBoxY + 24, { width: rightBoxWidth - 24 });
+        doc.fontSize(7).font(fontReg).fillColor(gray).text('Digitally signed by', signTextX, sigBoxY + 12);
+        doc.fontSize(8).font(fontBold).fillColor(black).text(signerName, signTextX, sigBoxY + 22, { width: rightBoxWidth - 24 });
 
         const signedDate = invoiceData.signed_at ? new Date(invoiceData.signed_at) : new Date();
         const dateStr = formatDate(signedDate.toISOString().split('T')[0]);
         const timeStr = signedDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
-        doc.fontSize(7).font(fontReg).fillColor(gray).text(`Date: ${dateStr} ${timeStr}`, signTextX, sigBoxY + 36);
+        doc.fontSize(7).font(fontReg).fillColor(gray).text(`Date: ${dateStr} ${timeStr}`, signTextX, sigBoxY + 34);
       }
 
       // "Authorized Signature" at bottom right inside the box
@@ -303,10 +321,10 @@ export const generateInvoicePDF = async (invoiceData, dscSettings = {}) => {
       const leftPadX = pageLeft + 12;
       let leftY = bottomStartY + 8;
 
-      doc.fontSize(8).font(fontReg).fillColor(gray).text('Total In Words', leftPadX, leftY);
+      doc.fontSize(8).font(fontReg).fillColor(gray).text('Net Payable In Words', leftPadX, leftY);
       leftY += 11;
-      doc.fontSize(8).font(fontBold).fillColor(black).text(numberToWordsINR(total_amount_paise), leftPadX, leftY, { width: leftBoxWidth - 24 });
-      leftY += 20;
+      doc.fontSize(8).font(fontBold).fillColor(black).text(numberToWordsINR(netPayablePaise), leftPadX, leftY, { width: leftBoxWidth - 24 });
+      leftY += 18;
 
       // Bank Details
       if (owner_snapshot.bank_details) {

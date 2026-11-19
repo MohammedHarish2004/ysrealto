@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ToastProvider } from './context/ToastContext';
 import MainLayout from './layouts/MainLayout';
@@ -9,10 +9,23 @@ import CustomersList from './pages/Customers/CustomersList';
 import MasterLogsList from './pages/MasterLogs/MasterLogsList';
 import InvoicesList from './pages/Invoices/InvoicesList';
 import SettingsPage from './pages/Settings/SettingsPage';
-import ModulePlaceholder from './pages/ModulePlaceholder';
+import { ReceiptsList } from './pages/Receipts/ReceiptsList';
+import { TDSList } from './pages/TDS/TDSList';
+import { ReportsList } from './pages/Reports/ReportsList';
 
 export function App() {
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Prevent mouse wheel from unintentionally changing number inputs across the app
+  useEffect(() => {
+    const handleWheel = (e) => {
+      if (document.activeElement && document.activeElement.type === 'number') {
+        document.activeElement.blur();
+      }
+    };
+    window.addEventListener('wheel', handleWheel, { passive: true });
+    return () => window.removeEventListener('wheel', handleWheel);
+  }, []);
 
   const handleManualRefresh = () => {
     setIsRefreshing(true);
@@ -23,7 +36,7 @@ export function App() {
       <BrowserRouter>
         <MainLayout onRefresh={handleManualRefresh} isRefreshing={isRefreshing}>
           <Routes>
-            {/* Phase 1: Dashboard */}
+            {/* Dashboard */}
             <Route
               path="/"
               element={
@@ -34,52 +47,27 @@ export function App() {
               }
             />
 
-            {/* Phase 2: Master Data */}
+            {/* Master Data */}
             <Route path="/owners" element={<OwnersList />} />
             <Route path="/line-items" element={<LineItemsList />} />
             <Route path="/customers" element={<CustomersList />} />
             <Route path="/logs" element={<MasterLogsList />} />
 
-            {/* Phase 3: Invoices */}
+            {/* Invoices */}
             <Route path="/invoices" element={<InvoicesList />} />
+
+            {/* Payments & Receipts */}
+            <Route path="/receipts" element={<ReceiptsList />} />
+            <Route path="/payments" element={<Navigate to="/receipts" replace />} />
+
+            {/* 2-Stage TDS Tracking */}
+            <Route path="/tds" element={<TDSList />} />
+
+            {/* Reports */}
+            <Route path="/reports" element={<ReportsList />} />
 
             {/* Settings (Signature & Invoicing Config) */}
             <Route path="/settings" element={<SettingsPage />} />
-
-            {/* Future Phases Placeholders */}
-            <Route
-              path="/payments"
-              element={
-                <ModulePlaceholder
-                  moduleName="Payments & Receipts"
-                  targetPhase="Phase 4: Payments and Receipts"
-                  description="Record full and partial customer remittances, Bank Transfers, TDS deductions, sequential receipt generation, and real-time outstanding balance computation."
-                  features={[
-                    'Full, partial, and multi-payment recording per invoice',
-                    'TDS deduction tracking with automated balance reconciliation',
-                    'Sequential receipt numbering and Y\'s Rialto format receipt PDFs',
-                    'Strict overpayment validation and permanent payment history',
-                  ]}
-                />
-              }
-            />
-
-            <Route
-              path="/reports"
-              element={
-                <ModulePlaceholder
-                  moduleName="Financial Reports"
-                  targetPhase="Phase 7: Reports and Final Testing"
-                  description="Export comprehensive monthly, customer-wise, owner-wise, payment, outstanding, and TDS reports to PDF and Excel formats."
-                  features={[
-                    'Monthly invoice and collection reports',
-                    'Customer-wise and Owner-wise ledger statements',
-                    'TDS deduction certificates and report summaries',
-                    'Export to professional Excel spreadsheets and PDFs',
-                  ]}
-                />
-              }
-            />
 
             {/* Fallback */}
             <Route path="*" element={<Navigate to="/" replace />} />

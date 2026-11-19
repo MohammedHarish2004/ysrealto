@@ -6,6 +6,7 @@ import { checkUsbTokenPresent, checkUsbTokenPresentDetailed } from '../utils/tok
 import { signPdfWithProxKey } from '../utils/cryptoPdfSigner.js';
 import { sendEmail, getSmtpSettings } from '../utils/emailService.js';
 import { config } from '../config/index.js';
+import { generateNextTdsNumber } from './receiptController.js';
 import fs from 'fs';
 import path from 'path';
 
@@ -224,6 +225,9 @@ export const getInvoices = async (req, res) => {
     let sql = `
       SELECT 
         i.*,
+        (SELECT GROUP_CONCAT(item_name, ';;') FROM invoice_items WHERE invoice_id = i.id) AS item_names_concat,
+        (SELECT pr.id FROM payments_receipts pr WHERE pr.invoice_id = i.id LIMIT 1) AS linked_receipt_id,
+        (SELECT pr.receipt_number FROM payments_receipts pr WHERE pr.invoice_id = i.id LIMIT 1) AS linked_receipt_number,
         c.company_name AS customer_company_name,
         c.email AS customer_email,
         o.name AS owner_name,
@@ -260,8 +264,16 @@ export const getInvoices = async (req, res) => {
       params.push(owner_id);
     }
     if (status && status !== 'all') {
-      sql += ' AND i.status = ?';
-      params.push(status);
+      if (status === 'partially_paid') {
+        sql += " AND (i.status = 'partially_paid' OR i.status = 'partial' OR (i.paid_amount_paise > 0 AND i.outstanding_amount_paise > 0))";
+      } else if (status === 'pending') {
+        sql += " AND (i.status = 'pending' AND (i.paid_amount_paise = 0 OR i.paid_amount_paise IS NULL))";
+      } else if (status === 'paid') {
+        sql += " AND (i.status = 'paid' OR (i.outstanding_amount_paise = 0 AND i.paid_amount_paise > 0))";
+      } else {
+        sql += ' AND i.status = ?';
+        params.push(status);
+      }
     }
     if (generation_type && generation_type !== 'all') {
       sql += ' AND i.generation_type = ?';
@@ -281,7 +293,7 @@ export const getInvoices = async (req, res) => {
       params.push(s, s, s, s);
     }
 
-    sql += ' ORDER BY i.billing_month DESC, i.id DESC';
+    sql += ' ORDER BY i.id DESC';
 
     const invoices = await all(sql, params);
 
@@ -554,6 +566,9 @@ export const generateMonthlyInvoices = async (req, res) => {
         };
 
         const initialStatus = (defaultDueDate < todayStr) ? 'overdue' : 'pending';
+        const tdsRateSetting = await get("SELECT value FROM settings WHERE key = 'default_tds_rate'");
+        const tdsRatePct = parseFloat(tdsRateSetting?.value || '31.2');
+        const tdsAmountPaise = Math.round(allocData.totalPaise * (tdsRatePct / 100));
 
         // Insert invoice
         const invoiceInsert = await run(
@@ -570,6 +585,9 @@ export const generateMonthlyInvoices = async (req, res) => {
             total_amount_paise,
             paid_amount_paise,
             outstanding_amount_paise,
+            tds_amount_paise,
+            tds_outstanding_paise,
+            tds_refunded_paise,
             status,
             signature_status,
             signed_at,
@@ -577,7 +595,7 @@ export const generateMonthlyInvoices = async (req, res) => {
             owner_snapshot_json,
             created_at,
             updated_at
-          ) VALUES (?, ?, 'monthly', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+          ) VALUES (?, ?, 'monthly', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
           [
             invoiceNumber,
             billing_month,
@@ -589,6 +607,8 @@ export const generateMonthlyInvoices = async (req, res) => {
             defaultPeriodTo,
             allocData.totalPaise,
             allocData.totalPaise,
+            tdsAmountPaise,
+            tdsAmountPaise,
             initialStatus,
             signatureStatus,
             signedTimestamp,
@@ -598,6 +618,32 @@ export const generateMonthlyInvoices = async (req, res) => {
         );
 
         const newInvoiceId = invoiceInsert.lastID;
+
+        // Auto-create TDS record tied to this Invoice with initial status = 'pending'
+        if (tdsAmountPaise > 0) {
+          const nextTdsNumber = await generateNextTdsNumber();
+          await run(
+            `INSERT INTO tds_records (
+              receipt_id,
+              invoice_id,
+              customer_id,
+              owner_id,
+              tds_number,
+              certificate_number,
+              tds_amount_paise,
+              outstanding_amount_paise,
+              status
+            ) VALUES (NULL, ?, ?, ?, ?, NULL, ?, ?, 'pending')`,
+            [
+              newInvoiceId,
+              customer.id,
+              owner.id,
+              nextTdsNumber,
+              tdsAmountPaise,
+              tdsAmountPaise,
+            ]
+          );
+        }
 
         // Format items for insertion and PDF: dynamic month/year in title, and description below it
         const formattedItems = allocData.items.map((it) => {
@@ -875,6 +921,9 @@ export const createManualInvoice = async (req, res) => {
 
     // Determine initial status: if due_date is in the past, status is overdue
     const initialStatus = (invDueDate < todayStr && totalAmountPaise > 0) ? 'overdue' : 'pending';
+    const tdsRateSettingManual = await get("SELECT value FROM settings WHERE key = 'default_tds_rate'");
+    const tdsRatePct = parseFloat(tdsRateSettingManual?.value || '31.2');
+    const tdsAmountPaise = Math.round(totalAmountPaise * (tdsRatePct / 100));
 
     // Insert invoice
     const result = await run(
@@ -891,12 +940,15 @@ export const createManualInvoice = async (req, res) => {
         total_amount_paise,
         paid_amount_paise,
         outstanding_amount_paise,
+        tds_amount_paise,
+        tds_outstanding_paise,
+        tds_refunded_paise,
         status,
         signature_status,
         signed_at,
         customer_snapshot_json,
         owner_snapshot_json
-      ) VALUES (?, ?, 'manual', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, 'manual', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
       [
         invoiceNumber,
         billing_month,
@@ -908,6 +960,8 @@ export const createManualInvoice = async (req, res) => {
         pTo,
         totalAmountPaise,
         totalAmountPaise,
+        tdsAmountPaise,
+        tdsAmountPaise,
         initialStatus,
         signatureStatus,
         signedTimestamp,
@@ -917,6 +971,32 @@ export const createManualInvoice = async (req, res) => {
     );
 
     const invoiceId = result.lastID;
+
+    // Auto-create TDS record tied to this Invoice with initial status = 'pending'
+    if (tdsAmountPaise > 0) {
+      const nextTdsNumber = await generateNextTdsNumber();
+      await run(
+        `INSERT INTO tds_records (
+          receipt_id,
+          invoice_id,
+          customer_id,
+          owner_id,
+          tds_number,
+          certificate_number,
+          tds_amount_paise,
+          outstanding_amount_paise,
+          status
+        ) VALUES (NULL, ?, ?, ?, ?, NULL, ?, ?, 'pending')`,
+        [
+          invoiceId,
+          customer.id,
+          owner.id,
+          nextTdsNumber,
+          tdsAmountPaise,
+          tdsAmountPaise,
+        ]
+      );
+    }
 
     // Insert items
     for (const itm of processedItems) {
@@ -1048,7 +1128,15 @@ export const downloadInvoicePDF = async (req, res) => {
     const monthIdx = parseInt(month, 10) - 1;
     const shortMonthStr = (monthIdx >= 0 && monthIdx < 12) ? monthNames[monthIdx] : month;
     const safeNum = String(invoice.invoice_number).replace(/[^a-zA-Z0-9_-]/g, '_');
-    const safeName = `${safeNum}_${shortMonthStr}_${year}.pdf`;
+
+    let ownerSnap = {};
+    try {
+      ownerSnap = JSON.parse(invoice.owner_snapshot_json);
+    } catch (e) { }
+    const ownerWords = (ownerSnap?.name || '').trim().split(/\s+/).filter(Boolean);
+    const ownerFirstTwo = (ownerWords.length >= 2 ? `${ownerWords[0]} ${ownerWords[1]}` : (ownerWords[0] || 'Owner')).replace(/[\\/:*?"<>|]/g, '');
+
+    const safeName = `${safeNum}_${ownerFirstTwo}_${shortMonthStr}_${year}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
 
@@ -1593,18 +1681,6 @@ export const sendInvoiceEmail = async (req, res) => {
       [emailedTimestamp, recipientEmail, id]
     );
 
-    await logActivity({
-      module: 'Invoices',
-      action: 'SEND_EMAIL',
-      entityId: id,
-      details: {
-        invoice_number: invoice.invoice_number,
-        to: recipientEmail,
-        subject: emailSubject,
-        messageId: sendResult.messageId,
-      },
-    });
-
     res.json({
       success: true,
       message: `Invoice ${invoice.invoice_number} sent successfully to ${recipientEmail}`,
@@ -1693,11 +1769,13 @@ Whats App No (UAE Contact No) : +97150 4000674`;
 
     const attachments = invoices.map((inv) => {
       const safeNum = String(inv.invoice_number).replace(/[^a-zA-Z0-9_-]/g, '_');
+      const ownerWords = (inv.owner_name || '').trim().split(/\s+/).filter(Boolean);
+      const ownerFirstTwo = (ownerWords.length >= 2 ? `${ownerWords[0]} ${ownerWords[1]}` : (ownerWords[0] || 'Owner')).replace(/[\\/:*?"<>|]/g, '');
       return {
         invoice_id: inv.id,
         invoice_number: inv.invoice_number,
         owner_name: inv.owner_name,
-        filename: `${safeNum}_${shortMonthStr}_${yearStr}.pdf`,
+        filename: `${safeNum}_${ownerFirstTwo}_${shortMonthStr}_${yearStr}.pdf`,
       };
     });
 
@@ -1787,7 +1865,9 @@ export const bulkSendInvoiceEmail = async (req, res) => {
       const mIdx = parseInt(month, 10) - 1;
       const shortM = (mIdx >= 0 && mIdx < 12) ? monthNames[mIdx] : month;
       const safeNum = String(inv.invoice_number).replace(/[^a-zA-Z0-9_-]/g, '_');
-      const filename = `${safeNum}_${shortM}_${year}.pdf`;
+      const ownerWords = (inv.owner_name || '').trim().split(/\s+/).filter(Boolean);
+      const ownerFirstTwo = (ownerWords.length >= 2 ? `${ownerWords[0]} ${ownerWords[1]}` : (ownerWords[0] || 'Owner')).replace(/[\\/:*?"<>|]/g, '');
+      const filename = `${safeNum}_${ownerFirstTwo}_${shortM}_${year}.pdf`;
 
       attachments.push({
         filename,
@@ -1826,18 +1906,6 @@ export const bulkSendInvoiceEmail = async (req, res) => {
        WHERE id IN (${placeholders})`,
       [emailedTimestamp, recipientEmail, ...invoice_ids]
     );
-
-    await logActivity({
-      module: 'Invoices',
-      action: 'BULK_SEND_EMAIL',
-      entityId: `bulk_${invoices.length}`,
-      details: {
-        to: recipientEmail,
-        count: invoices.length,
-        invoice_numbers: invoices.map((i) => i.invoice_number),
-        messageId: sendResult.messageId,
-      },
-    });
 
     res.json({
       success: true,

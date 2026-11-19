@@ -1,16 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { X, Building2, Phone, Mail, MapPin, Calendar, Clock, Layers, Users, CheckCircle2, AlertCircle, Trash2 } from 'lucide-react';
+import { X, Building2, Phone, Mail, MapPin, Calendar, Clock, Layers, Users, CheckCircle2, AlertCircle, Trash2, Wallet } from 'lucide-react';
 import { Badge } from '../../components/Badge';
 import Button from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { formatINR, formatDate } from '../../utils/formatters';
-import { customerService, logsService } from '../../services/api';
+import { customerService, logsService, receiptService } from '../../services/api';
 import { DistributionPreviewBox } from './DistributionPreviewBox';
 import { useToast } from '../../context/ToastContext';
 
 export const CustomerDetailModal = ({ isOpen, onClose, customerId }) => {
   const [customer, setCustomer] = useState(null);
   const [activityLogs, setActivityLogs] = useState([]);
+  const [credits, setCredits] = useState([]);
+  const [totalCredit, setTotalCredit] = useState(0);
   const [loading, setLoading] = useState(true);
   const [deleteConfirm, setDeleteConfirm] = useState({
     isOpen: false,
@@ -26,10 +28,17 @@ export const CustomerDetailModal = ({ isOpen, onClose, customerId }) => {
     const fetchDetail = async () => {
       try {
         setLoading(true);
-        const res = await customerService.getById(customerId);
-        if (res && res.success) {
-          setCustomer(res.data);
-          setActivityLogs(res.data.activity_logs || []);
+        const [cRes, credRes] = await Promise.all([
+          customerService.getById(customerId),
+          receiptService.getCustomerCredits(customerId).catch(() => null),
+        ]);
+        if (cRes && cRes.success) {
+          setCustomer(cRes.data);
+          setActivityLogs(cRes.data.activity_logs || []);
+        }
+        if (credRes && credRes.success) {
+          setCredits(credRes.data || []);
+          setTotalCredit(credRes.totalCreditPaise || 0);
         }
       } catch (err) {
         console.error('Error fetching customer details:', err);
@@ -199,6 +208,34 @@ export const CustomerDetailModal = ({ isOpen, onClose, customerId }) => {
               <div>
                 <DistributionPreviewBox distribution={customer.distribution} />
               </div>
+
+              {/* Credit / Overpayment Balance */}
+              {totalCredit > 0 && (
+                <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-emerald-950 flex items-center gap-1.5 text-xs">
+                      <Wallet className="w-4 h-4 text-emerald-600" />
+                      Available Credit (0% TDS)
+                    </span>
+                    <span className="font-bold text-sm text-emerald-900 bg-white border border-emerald-300 px-2.5 py-0.5 rounded-lg shadow-2xs">
+                      {formatINR(totalCredit)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-emerald-800 leading-relaxed">
+                    This balance is stored from excess payments and round-offs. It can be applied against future invoices for this customer.
+                  </p>
+                  <div className="divide-y divide-emerald-200/60 pt-1 text-[11px]">
+                    {credits.map((cr) => (
+                      <div key={cr.id} className="py-1 flex items-center justify-between text-emerald-950">
+                        <span>
+                          From Receipt #{cr.receipt_number || 'Direct'} • Co-Owner: {cr.owner_name} [{cr.owner_suffix}]
+                        </span>
+                        <span className="font-semibold">{formatINR(cr.balance_amount_paise)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Customer Activity Logs with Delete Option and Monthly Amount Details */}
               <div>

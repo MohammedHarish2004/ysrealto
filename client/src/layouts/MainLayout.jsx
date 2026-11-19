@@ -12,11 +12,8 @@ import {
   Settings,
   Menu,
   X,
-  Bell,
   RefreshCw,
   Database,
-  CheckCircle2,
-  AlertCircle,
   ShieldCheck,
 } from 'lucide-react';
 import { healthService } from '../services/api';
@@ -26,63 +23,60 @@ const navigationItems = [
     name: 'Dashboard',
     path: '/',
     icon: LayoutDashboard,
-    phase: 'Phase 1',
     isCurrent: true,
   },
   {
     name: 'Owners',
     path: '/owners',
     icon: Users,
-    phase: 'Phase 2',
     isCurrent: true,
   },
   {
     name: 'Line Items',
     path: '/line-items',
     icon: ListChecks,
-    phase: 'Phase 2',
     isCurrent: true,
   },
   {
     name: 'Customers',
     path: '/customers',
     icon: Building2,
-    phase: 'Phase 2',
     isCurrent: true,
   },
   {
     name: 'Invoices',
     path: '/invoices',
     icon: FileText,
-    phase: 'Phase 3',
     isCurrent: true,
   },
   {
     name: 'Payments & Receipts',
-    path: '/payments',
+    path: '/receipts',
     icon: Receipt,
-    phase: 'Phase 4',
-    isCurrent: false,
+    isCurrent: true,
+  },
+  {
+    name: 'TDS Tracking',
+    path: '/tds',
+    icon: ShieldCheck,
+    isCurrent: true,
   },
   {
     name: 'Reports',
     path: '/reports',
     icon: BarChart3,
-    phase: 'Phase 7',
-    isCurrent: false,
+    isCurrent: true,
   },
   {
     name: 'Master Logs',
     path: '/logs',
     icon: ScrollText,
-    phase: 'Phase 2',
     isCurrent: true,
   },
   {
     name: 'Settings',
     path: '/settings',
     icon: Settings,
-    phase: 'Phase 3 & 6',
     isCurrent: true,
   },
 ];
@@ -133,30 +127,18 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
 
       {/* Dark Navy Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 bg-[#0c162c] text-slate-300 flex flex-col transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        className={`fixed inset-y-0 left-0 z-50 w-56 bg-[#0c162c] text-slate-300 flex flex-col transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
           }`}
       >
         {/* Brand Header with Logo */}
-        <div className="h-20 px-6 flex items-center justify-between border-b border-slate-800/80 bg-[#091122]">
+        <div className="h-20 px-3 flex items-center justify-between border-b border-slate-800/80 bg-[#091122]">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-lg bg-white p-1 flex items-center justify-center shadow-md overflow-hidden">
               <img
-                src="/logo.jpg"
+                src="/w_logo.png"
                 alt="Y's Rialto Logo"
-                className="w-full h-full object-contain"
-                onError={(e) => {
-                  e.target.style.display = 'none';
-                  e.target.parentElement.innerHTML = '<span class="text-xs font-bold text-slate-900">YR</span>';
-                }}
+                className="w-40 sm:w-48 h-auto "
               />
-            </div>
             <div>
-              <h1 className="text-white font-bold text-sm tracking-tight leading-tight">
-                Y's rialto
-              </h1>
-              <p className="text-[11px] font-medium text-slate-400">
-                Managing System
-              </p>
             </div>
           </div>
           <button
@@ -165,22 +147,6 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
-
-        {/* System Phase Status Banner */}
-        <div className="px-5 py-3 mx-4 my-3 rounded-lg bg-blue-950/60 border border-blue-900/60 text-xs">
-          <div className="flex items-center justify-between text-blue-300 font-semibold mb-1">
-            <span className="flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
-              Active Milestone
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 text-[10px]">
-              Phase 2
-            </span>
-          </div>
-          <p className="text-slate-400 text-[11px] leading-relaxed">
-            Master Data & Equal Allocation
-          </p>
         </div>
 
         {/* Navigation Items */}
@@ -203,17 +169,6 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
                   <Icon className="w-4 h-4 shrink-0 transition group-hover:scale-105" />
                   <span>{item.name}</span>
                 </div>
-                {!item.isCurrent ? (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700/60">
-                    {item.phase}
-                  </span>
-                ) : (
-                  item.phase === 'Phase 2' && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800/60">
-                      Active
-                    </span>
-                  )
-                )}
               </NavLink>
             );
           })}
@@ -276,13 +231,6 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
                 <span className="hidden sm:inline">Refresh</span>
               </button>
             )}
-
-            {/* Currency Indicator */}
-            <div className="hidden md:flex items-center gap-1 text-xs px-2.5 py-1 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
-              <span className="font-semibold text-slate-900">INR</span>
-              <span className="text-slate-400">|</span>
-              <span className="text-slate-700 font-medium">₹ Indian Rupee</span>
-            </div>
 
             {/* Admin Badge */}
             <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
