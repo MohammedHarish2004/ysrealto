@@ -6,7 +6,16 @@ node_modules/
 
 # Build outputs
 dist/
-build/
+Ys Rialto EXE/
+bin/
+
+# Local Storage (Invoices, Receipts, Backups)
+server/storage/invoices/*
+!server/storage/invoices/.gitkeep
+server/storage/receipts/*
+!server/storage/receipts/.gitkeep
+server/storage/backups/*
+!server/storage/backups/.gitkeep
 
 # SQLite Databases & temporary journal files
 *.db

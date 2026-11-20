@@ -1,22 +1,69 @@
 {
   "name": "ys-rialto-managing-system",
+  "productName": "Y's Rialto",
   "version": "1.0.0",
   "description": "Rental Invoice and Payment Management Application - Y's rialto Managing System",
+  "author": "Y's Rialto",
+  "license": "ISC",
+  "main": "main.js",
+  "type": "module",
   "scripts": {
+    "start": "electron .",
+    "app": "electron .",
     "server": "npm --prefix server start",
     "server:dev": "npm --prefix server run dev",
-    "client": "npm --prefix client run dev -- --host  ",
+    "client": "npm --prefix client run dev -- --host",
     "client:build": "npm --prefix client run build",
-    "test": "npm --prefix server test",
-    "migrate": "npm --prefix server run migrate"
+    "build:client": "npm --prefix client run build",
+    "build": "npm run build:client",
+    "migrate": "npm --prefix server run migrate",
+    "prepare:node": "node -e \"import fs from 'fs'; if (!fs.existsSync('bin')) fs.mkdirSync('bin', { recursive: true }); if (!fs.existsSync('bin/node.exe')) fs.copyFileSync(process.execPath, 'bin/node.exe');\"",
+    "dist": "npm run prepare:node && npm run build:client && electron-builder"
   },
-  "keywords": [
-    "rental-management",
-    "invoicing",
-    "sqlite3",
-    "react",
-    "express"
-  ],
-  "author": "Y's rialto",
-  "license": "ISC"
+  "devDependencies": {
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0",
+    "png-to-ico": "^3.0.2"
+  },
+  "build": {
+    "appId": "com.ysrialto.managing",
+    "productName": "Y's Rialto",
+    "icon": "build/icon.ico",
+    "asar": false,
+    "npmRebuild": false,
+    "nodeGypRebuild": false,
+    "directories": {
+      "output": "Ys Rialto EXE"
+    },
+    "files": [
+      "main.js",
+      "preload.cjs",
+      "client/dist/**/*",
+      "server/**/*",
+      "!server/storage/backups/**/*",
+      "build/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "bin/node.exe",
+        "to": "bin/node.exe"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Y's Rialto",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    }
+  }
 }
