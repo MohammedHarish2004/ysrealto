@@ -3,23 +3,43 @@ import { all, get, run } from '../database/db.js';
 // GET /api/logs/activity - List master activity logs
 export const getActivityLogs = async (req, res) => {
   try {
-    const { module, limit = 100 } = req.query;
+    const { module, page, limit } = req.query;
+    let countSql = 'SELECT COUNT(*) as total FROM activity_logs WHERE 1=1';
     let sql = 'SELECT * FROM activity_logs WHERE 1=1';
     const params = [];
 
     if (module && module !== 'all') {
+      countSql += ' AND module = ?';
       sql += ' AND module = ?';
       params.push(module);
     }
 
-    sql += ' ORDER BY created_at DESC LIMIT ?';
-    params.push(Number(limit) || 100);
+    const countRow = await get(countSql, params);
+    const total = countRow?.total || 0;
+
+    const isAll = String(limit).toLowerCase() === 'all';
+    const limitNum = isAll ? (total || 100) : Math.max(1, parseInt(limit, 10) || 25);
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const totalPages = isAll || total === 0 ? 1 : Math.ceil(total / limitNum);
+    const offset = (pageNum - 1) * limitNum;
+
+    sql += ' ORDER BY created_at DESC, id DESC';
+    if (!isAll) {
+      sql += ' LIMIT ? OFFSET ?';
+      params.push(limitNum, offset);
+    }
 
     const logs = await all(sql, params);
 
     res.json({
       success: true,
       data: logs,
+      pagination: {
+        total,
+        page: isAll ? 1 : pageNum,
+        limit: limitNum,
+        totalPages,
+      },
     });
   } catch (error) {
     console.error('Error fetching activity logs:', error);

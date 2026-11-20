@@ -64,7 +64,7 @@ export const generateInvoicePDF = async (invoiceData, dscSettings = {}) => {
       const shortMonthStr = (monthIdx >= 0 && monthIdx < 12) ? monthNames[monthIdx] : month;
       const fullMonthName = (monthIdx >= 0 && monthIdx < 12) ? fullMonthNames[monthIdx] : shortMonthStr;
 
-      const dirPath = path.resolve(config.storageDir, 'invoices', year, month);
+      const dirPath = path.resolve(config.storageDir, 'invoices');
       fs.mkdirSync(dirPath, { recursive: true });
 
       const ownerWords = (owner_snapshot?.name || '').trim().split(/\s+/).filter(Boolean);

@@ -11,6 +11,7 @@ import {
   Users,
   Calendar,
   Mail,
+  Pencil,
 } from 'lucide-react';
 import { invoiceService } from '../../services/api';
 import { Button } from '../../components/Button';
@@ -18,12 +19,14 @@ import { Badge } from '../../components/Badge';
 import { formatINR, formatDate, numberToWordsINR, getInvoiceZohoStatus } from '../../utils/formatters';
 import { useToast } from '../../context/ToastContext';
 import { SendEmailModal } from './SendEmailModal';
+import EditInvoiceModal from './EditInvoiceModal';
 
 export const InvoiceDetailModal = ({ isOpen, invoiceId, onClose, onRefresh }) => {
   const [invoice, setInvoice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [regenerating, setRegenerating] = useState(false);
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
   const toast = useToast();
 
@@ -276,18 +279,28 @@ export const InvoiceDetailModal = ({ isOpen, invoiceId, onClose, onRefresh }) =>
                   </div>
                 </div>
 
-                <div className="w-full sm:w-64 space-y-1.5 shrink-0">
+                <div className="w-full sm:w-72 space-y-1.5 shrink-0">
                   <div className="flex justify-between py-1 border-b border-slate-100 text-slate-600">
-                    <span>Sub Total:</span>
-                    <span className="font-mono">{formatINR(invoice.total_amount_paise)}</span>
+                    <span>Invoice Total:</span>
+                    <span className="font-mono font-bold text-slate-900">{formatINR(invoice.total_amount_paise)}</span>
                   </div>
-                  <div className="flex justify-between py-1.5 font-bold text-sm text-slate-900 border-b border-slate-200">
-                    <span>Total:</span>
-                    <span className="font-mono text-blue-600">{formatINR(invoice.total_amount_paise)}</span>
+                  <div className="flex justify-between py-1 border-b border-slate-100 text-emerald-800">
+                    <span className="font-medium">Rent Amount (68.8% Net):</span>
+                    <span className="font-mono font-bold">{formatINR(invoice.rent_amount_paise || (invoice.total_amount_paise - (invoice.tds_amount_paise || Math.round((invoice.total_amount_paise || 0) * 0.312))))}</span>
                   </div>
-                  <div className="flex justify-between py-1 text-slate-600">
+                  <div className="flex justify-between py-1 border-b border-slate-100 text-amber-800">
+                    <span className="font-medium">TDS Amount (31.2% Withheld):</span>
+                    <span className="font-mono font-bold">{formatINR(invoice.tds_amount_paise || Math.round((invoice.total_amount_paise || 0) * 0.312))}</span>
+                  </div>
+                  <div className="flex justify-between py-1 border-b border-slate-100 text-slate-600">
+                    <span>Rent Paid:</span>
+                    <span className="font-mono font-bold text-emerald-700">
+                      {formatINR(invoice.paid_amount_paise || 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1 text-slate-700 font-bold">
                     <span>Balance Due:</span>
-                    <span className="font-mono font-bold text-slate-900">
+                    <span className="font-mono text-rose-700">
                       {formatINR(invoice.outstanding_amount_paise)}
                     </span>
                   </div>
@@ -358,6 +371,14 @@ export const InvoiceDetailModal = ({ isOpen, invoiceId, onClose, onRefresh }) =>
             <Button
               variant="outline"
               size="sm"
+              icon={Pencil}
+              onClick={() => setIsEditModalOpen(true)}
+            >
+              Edit
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               icon={Mail}
               onClick={() => setIsEmailModalOpen(true)}
             >
@@ -385,6 +406,19 @@ export const InvoiceDetailModal = ({ isOpen, invoiceId, onClose, onRefresh }) =>
           onRefresh?.();
         }}
       />
+
+      {/* Edit Invoice Modal */}
+      {isEditModalOpen && invoice && (
+        <EditInvoiceModal
+          isOpen={isEditModalOpen}
+          invoice={invoice}
+          onClose={() => setIsEditModalOpen(false)}
+          onSuccess={() => {
+            fetchInvoiceDetails();
+            onRefresh?.();
+          }}
+        />
+      )}
     </div>
   );
 };

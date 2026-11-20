@@ -20,6 +20,8 @@ import {
   ArrowUp,
   ArrowDown,
   Receipt,
+  Calculator,
+  Pencil,
 } from 'lucide-react';
 import { invoiceService, customerService, ownerService } from '../../services/api';
 import { Card, CardHeader, CardBody } from '../../components/Card';
@@ -29,14 +31,17 @@ import { StatCard } from '../../components/StatCard';
 import { EmptyState } from '../../components/EmptyState';
 import { TableSkeleton } from '../../components/Loader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { Pagination } from '../../components/Pagination';
 import { formatINR, formatDate, formatBillingMonth, getInvoiceZohoStatus } from '../../utils/formatters';
 import { useToast } from '../../context/ToastContext';
 import GenerateInvoicesModal from './GenerateInvoicesModal';
 import CreateInvoiceModal from './CreateInvoiceModal';
 import InvoiceDetailModal from './InvoiceDetailModal';
+import EditInvoiceModal from './EditInvoiceModal';
 import { SendEmailModal } from './SendEmailModal';
 import { BulkEmailModal } from './BulkEmailModal';
 import { RecordPaymentModal } from '../Receipts/RecordPaymentModal';
+import { RecordTdsModal } from '../TDS/RecordTdsModal';
 
 export const InvoicesList = () => {
   const [invoices, setInvoices] = useState([]);
@@ -71,10 +76,16 @@ export const InvoicesList = () => {
   const [invoiceDateFilter, setInvoiceDateFilter] = useState('');
   const [customerFilter, setCustomerFilter] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [rentStatusFilter, setRentStatusFilter] = useState('all');
+  const [tdsStatusFilter, setTdsStatusFilter] = useState('all');
   const [generationTypeFilter, setGenerationTypeFilter] = useState('');
   const [emailStatusFilter, setEmailStatusFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
+
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(25);
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
 
   // Modals
   const [isGenerateOpen, setIsGenerateOpen] = useState(false);
@@ -83,6 +94,8 @@ export const InvoicesList = () => {
   const [emailInvoiceId, setEmailInvoiceId] = useState(null);
   const [isBulkEmailOpen, setIsBulkEmailOpen] = useState(false);
   const [paymentInvoice, setPaymentInvoice] = useState(null);
+  const [tdsInvoice, setTdsInvoice] = useState(null);
+  const [editingInvoice, setEditingInvoice] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState({
     isOpen: false,
     title: '',
@@ -131,22 +144,24 @@ export const InvoicesList = () => {
       if (invoiceDateFilter) params.invoice_date = invoiceDateFilter;
       if (customerFilter) params.customer_id = customerFilter;
       if (ownerFilter) params.owner_id = ownerFilter;
-      if (statusFilter && statusFilter !== 'all') params.status = statusFilter;
       if (generationTypeFilter && generationTypeFilter !== 'all') params.generation_type = generationTypeFilter;
       if (emailStatusFilter && emailStatusFilter !== 'all') params.email_status = emailStatusFilter;
       if (searchTerm) params.search = searchTerm;
+      params.page = currentPage;
+      params.limit = itemsPerPage;
 
       const res = await invoiceService.getAll(params);
       if (res && res.success) {
         setInvoices(res.data || []);
         if (res.stats) setStats(res.stats);
+        if (res.pagination) setPagination(res.pagination);
       }
     } catch (err) {
       toast.error(err.message || 'Failed to load invoices');
     } finally {
       setLoading(false);
     }
-  }, [billingMonthFilter, invoiceDateFilter, customerFilter, ownerFilter, statusFilter, generationTypeFilter, emailStatusFilter, searchTerm]);
+  }, [billingMonthFilter, invoiceDateFilter, customerFilter, ownerFilter, generationTypeFilter, emailStatusFilter, searchTerm, currentPage, itemsPerPage]);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -281,11 +296,60 @@ export const InvoicesList = () => {
     : '';
 
   // Filter displayed invoices:
-  // - When a single customer row is clicked, hide other companies (like before) so user can focus on that customer
-  // - When "Select All" is clicked or multiple customers are selected, NEVER hide other companies (keep all visible)
-  const displayedInvoices = (!isSelectAllMode && focusedCustomerId)
-    ? invoices.filter((inv) => inv.customer_id === focusedCustomerId)
-    : invoices;
+  // - Focus on customer if single selected
+  // - Filter by Rent Payment Status (Paid, Partial, Not Paid including Overdue, Overdue only)
+  // - Filter by TDS Status (Paid, Not Paid, Certificate Received)
+  const displayedInvoices = useMemo(() => {
+    let list = invoices;
+
+    if (!isSelectAllMode && focusedCustomerId) {
+      list = list.filter((inv) => inv.customer_id === focusedCustomerId);
+    }
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    return list.filter((inv) => {
+      const tot = inv.total_amount_paise || 0;
+      const tdsReq = inv.tds_amount_paise || Math.round(tot * 0.312);
+      const rAmt = inv.rent_amount_paise || Math.max(0, tot - tdsReq);
+      const rPaid = inv.paid_amount_paise || 0;
+      const rBal = Math.max(0, rAmt - rPaid);
+
+      const tdsOut = inv.tds_outstanding_paise !== undefined && inv.tds_outstanding_paise !== null 
+        ? inv.tds_outstanding_paise 
+        : tdsReq;
+      const pTds = Math.max(0, tdsReq - tdsOut);
+
+      const dueDateObj = inv.due_date ? new Date(inv.due_date) : null;
+      if (dueDateObj) dueDateObj.setHours(0, 0, 0, 0);
+      const isOverdue = rBal > 0 && dueDateObj && dueDateObj.getTime() < today.getTime();
+
+      // Rent status filtering
+      if (rentStatusFilter === 'paid') {
+        if (rBal > 0 || rAmt === 0) return false;
+      } else if (rentStatusFilter === 'partial') {
+        if (!(rPaid > 0 && rBal > 0)) return false;
+      } else if (rentStatusFilter === 'not_paid') {
+        // "if i give not paid means overdue also need to show"
+        if (rBal === 0) return false;
+      } else if (rentStatusFilter === 'overdue') {
+        // "and select overdue means only overdue need to show not other not paid"
+        if (!isOverdue) return false;
+      }
+
+      // TDS status filtering
+      if (tdsStatusFilter === 'paid') {
+        if (!(pTds >= tdsReq && tdsReq > 0)) return false;
+      } else if (tdsStatusFilter === 'not_paid') {
+        if (pTds > 0) return false;
+      } else if (tdsStatusFilter === 'certificate_received') {
+        if (!((inv.tds_refunded_paise || 0) > 0)) return false;
+      }
+
+      return true;
+    });
+  }, [invoices, isSelectAllMode, focusedCustomerId, rentStatusFilter, tdsStatusFilter]);
 
   const handleSort = (key) => {
     setSortConfig((prev) => {
@@ -318,12 +382,32 @@ export const InvoicesList = () => {
       } else if (sortConfig.key === 'amount') {
         aVal = Number(a.total_amount_paise || 0);
         bVal = Number(b.total_amount_paise || 0);
+      } else if (sortConfig.key === 'rent_amount') {
+        aVal = Number(a.rent_amount_paise || Math.max(0, (a.total_amount_paise || 0) - (a.tds_amount_paise || Math.round((a.total_amount_paise || 0) * 0.312))));
+        bVal = Number(b.rent_amount_paise || Math.max(0, (b.total_amount_paise || 0) - (b.tds_amount_paise || Math.round((b.total_amount_paise || 0) * 0.312))));
       } else if (sortConfig.key === 'paid_amount') {
         aVal = Number(a.paid_amount_paise || 0);
         bVal = Number(b.paid_amount_paise || 0);
+      } else if (sortConfig.key === 'rent_balance') {
+        const rA = Number(a.rent_amount_paise || Math.max(0, (a.total_amount_paise || 0) - (a.tds_amount_paise || Math.round((a.total_amount_paise || 0) * 0.312))));
+        const rB = Number(b.rent_amount_paise || Math.max(0, (b.total_amount_paise || 0) - (b.tds_amount_paise || Math.round((b.total_amount_paise || 0) * 0.312))));
+        aVal = Math.max(0, rA - (a.paid_amount_paise || 0));
+        bVal = Math.max(0, rB - (b.paid_amount_paise || 0));
       } else if (sortConfig.key === 'tds') {
-        aVal = Number(a.tds_amount_paise || 0);
-        bVal = Number(b.tds_amount_paise || 0);
+        aVal = Number(a.tds_amount_paise || Math.round((a.total_amount_paise || 0) * 0.312));
+        bVal = Number(b.tds_amount_paise || Math.round((b.total_amount_paise || 0) * 0.312));
+      } else if (sortConfig.key === 'paid_tds') {
+        const tReqA = Number(a.tds_amount_paise || Math.round((a.total_amount_paise || 0) * 0.312));
+        const tReqB = Number(b.tds_amount_paise || Math.round((b.total_amount_paise || 0) * 0.312));
+        const tOutA = a.tds_outstanding_paise !== undefined && a.tds_outstanding_paise !== null ? Number(a.tds_outstanding_paise) : tReqA;
+        const tOutB = b.tds_outstanding_paise !== undefined && b.tds_outstanding_paise !== null ? Number(b.tds_outstanding_paise) : tReqB;
+        aVal = Math.max(0, tReqA - tOutA);
+        bVal = Math.max(0, tReqB - tOutB);
+      } else if (sortConfig.key === 'tds_withheld') {
+        const tReqA = Number(a.tds_amount_paise || Math.round((a.total_amount_paise || 0) * 0.312));
+        const tReqB = Number(b.tds_amount_paise || Math.round((b.total_amount_paise || 0) * 0.312));
+        aVal = Math.max(0, tReqA - (a.tds_refunded_paise || 0));
+        bVal = Math.max(0, tReqB - (b.tds_refunded_paise || 0));
       } else if (sortConfig.key === 'date') {
         aVal = a.invoice_date || a.created_at || '';
         bVal = b.invoice_date || b.created_at || '';
@@ -466,66 +550,13 @@ export const InvoicesList = () => {
     window.open(url, '_blank');
   };
 
-  const handleExportFiltered = () => {
-    if (sortedInvoices.length === 0) {
-      toast.info('No invoices to export with current filters');
-      return;
-    }
-
-    const headers = [
-      'Invoice #',
-      'Invoice Date',
-      'Billing Month',
-      'Tenant / Company Name',
-      'Tenant Email',
-      'Co-Owner Name',
-      'Owner Suffix',
-      'Total Amount (INR)',
-      'Paid Amount (INR)',
-      'Outstanding Due (INR)',
-      'Payment Status',
-      'Signature Status',
-      'Email Status',
-      'Linked Receipt #',
-    ];
-
-    const rows = sortedInvoices.map((inv) => [
-      `"${inv.invoice_number || ''}"`,
-      `"${inv.invoice_date || ''}"`,
-      `"${inv.billing_month || ''}"`,
-      `"${(inv.customer_company_name || inv.customer_name || '').replace(/"/g, '""')}"`,
-      `"${(inv.customer_email || '').replace(/"/g, '""')}"`,
-      `"${(inv.owner_name || '').replace(/"/g, '""')}"`,
-      `"${inv.owner_suffix || ''}"`,
-      ((inv.total_amount_paise || 0) / 100).toFixed(2),
-      ((inv.paid_amount_paise || 0) / 100).toFixed(2),
-      ((inv.outstanding_amount_paise || 0) / 100).toFixed(2),
-      `"${inv.status || 'pending'}"`,
-      `"${inv.signature_status || 'unsigned'}"`,
-      `"${inv.email_status || 'unsent'}"`,
-      `"${inv.linked_receipt_number || ''}"`,
-    ]);
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((row) => row.join(','))].join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    const today = new Date().toISOString().split('T')[0];
-    link.href = url;
-    link.download = `Invoices_${today}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    toast.success(`Exported ${sortedInvoices.length} invoice(s) to Excel/CSV`);
-  };
-
   const hasActiveFilters = Boolean(
     searchTerm ||
     invoiceDateFilter ||
     customerFilter ||
     ownerFilter ||
-    statusFilter !== 'all' ||
+    rentStatusFilter !== 'all' ||
+    tdsStatusFilter !== 'all' ||
     generationTypeFilter ||
     emailStatusFilter !== 'all'
   );
@@ -537,7 +568,8 @@ export const InvoicesList = () => {
     setSearchTerm('');
     setCustomerFilter('');
     setOwnerFilter('');
-    setStatusFilter('all');
+    setRentStatusFilter('all');
+    setTdsStatusFilter('all');
     setGenerationTypeFilter('');
     setEmailStatusFilter('all');
   };
@@ -569,16 +601,6 @@ export const InvoicesList = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            variant="outline"
-            size="sm"
-            icon={Download}
-            onClick={handleExportFiltered}
-            title="Export currently filtered invoices to Excel / CSV"
-          >
-            Export ({sortedInvoices.length})
-          </Button>
-
           <Button
             variant="outline"
             size="sm"
@@ -748,19 +770,34 @@ export const InvoicesList = () => {
               </select>
             </div>
 
-            {/* Status Filter */}
+            {/* Rent Payment Status Filter */}
             <div>
-              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Payment Status</label>
+              <label className="block text-[11px] font-semibold text-emerald-900 mb-1">Rent Payment Status</label>
               <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-blue-600"
+                value={rentStatusFilter}
+                onChange={(e) => setRentStatusFilter(e.target.value)}
+                className="w-full px-2.5 py-1.5 border border-emerald-300 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-emerald-600 bg-emerald-50/20 font-medium"
               >
-                <option value="all">All Statuses</option>
-                <option value="pending">Pending</option>
-                <option value="partially_paid">Partially Paid</option>
-                <option value="paid">Paid</option>
-                <option value="overdue">Overdue</option>
+                <option value="all">All Rent Statuses</option>
+                <option value="paid">Rent Paid</option>
+                <option value="partial">Rent Partial</option>
+                <option value="not_paid">Rent Not Paid (Includes Overdue)</option>
+                <option value="overdue">Rent Overdue Only</option>
+              </select>
+            </div>
+
+            {/* TDS Status Filter */}
+            <div>
+              <label className="block text-[11px] font-semibold text-amber-900 mb-1">TDS Status</label>
+              <select
+                value={tdsStatusFilter}
+                onChange={(e) => setTdsStatusFilter(e.target.value)}
+                className="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-amber-600 bg-amber-50/20 font-medium"
+              >
+                <option value="all">All TDS Statuses</option>
+                <option value="paid">TDS Paid / Recorded</option>
+                <option value="not_paid">TDS Not Paid / Pending</option>
+                <option value="certificate_received">Form 16A Certificate Received</option>
               </select>
             </div>
 
@@ -785,7 +822,7 @@ export const InvoicesList = () => {
       <Card>
         <CardHeader
           title="Generated Invoices"
-          subtitle={`Showing ${invoices.length} invoices matching active filters`}
+          subtitle={`Showing ${sortedInvoices.length} invoices matching active filters`}
           action={
             <div className="flex items-center gap-2">
               {hasActiveFilters && (
@@ -915,9 +952,26 @@ export const InvoicesList = () => {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 uppercase tracking-wider font-semibold text-[10px]">
-                  <tr>
-                    <th className="px-4 py-3 w-10 text-center">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold text-[10px]">
+                  {/* Category Grouping Row */}
+                  <tr className="border-b border-slate-200 text-[11px] font-bold">
+                    <th colSpan={6} className="py-2 px-3 text-center text-slate-700 bg-slate-100/70 tracking-wider border-r-2 border-slate-300">
+                      Invoice Details
+                    </th>
+                    <th colSpan={3} className="py-2 px-3 text-center text-emerald-900 bg-emerald-50/80 tracking-wider border-r-2 border-slate-300">
+                      Rent Breakdown
+                    </th>
+                    <th colSpan={3} className="py-2 px-3 text-center text-amber-900 bg-amber-50/80 tracking-wider border-r-2 border-slate-300">
+                      TDS Breakdown
+                    </th>
+                    <th colSpan={2} className="py-2 px-3 text-center text-slate-700 bg-slate-100/70 tracking-wider">
+                      Signature & Actions
+                    </th>
+                  </tr>
+
+                  {/* Individual Column Headers */}
+                  <tr className="bg-slate-50/90 text-slate-600">
+                    <th className="px-3 py-2.5 w-10 text-center">
                       <input
                         type="checkbox"
                         checked={sortedInvoices.length > 0 && selectedIds.size === sortedInvoices.length}
@@ -930,151 +984,289 @@ export const InvoicesList = () => {
                         className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                       />
                     </th>
-                    <th className="px-5 py-3">{renderSortHeader('Invoice', 'invoice_number')}</th>
-                    <th className="px-5 py-3">{renderSortHeader('Date', 'date')}</th>
-                    <th className="px-5 py-3">{renderSortHeader('Tenant', 'tenant')}</th>
-                    <th className="px-5 py-3">{renderSortHeader('Co-Owner', 'owner')}</th>
-                    <th className="px-5 py-3 text-right">{renderSortHeader('Total Amount', 'amount', 'right')}</th>
-                    <th className="px-5 py-3 text-right">{renderSortHeader('Paid Amount', 'paid_amount', 'right')}</th>
-                    <th className="px-5 py-3 text-right">{renderSortHeader('TDS', 'tds', 'right')}</th>
-                    <th className="px-5 py-3">{renderSortHeader('Signature', 'signature')}</th>
-                    <th className="px-5 py-3 min-w-[220px] whitespace-nowrap">{renderSortHeader('Status', 'status')}</th>
-                    <th className="px-5 py-3 text-right">Actions</th>
+                    <th className="px-3 py-2.5">{renderSortHeader('Invoice #', 'invoice_number')}</th>
+                    <th className="px-3 py-2.5">{renderSortHeader('Date', 'date')}</th>
+                    <th className="px-3 py-2.5">{renderSortHeader('Tenant', 'tenant')}</th>
+                    <th className="px-3 py-2.5">{renderSortHeader('Co-Owner', 'owner')}</th>
+                    <th className="px-3 py-2.5 text-right border-r-2 border-slate-300">
+                      {renderSortHeader('Total Amount', 'amount', 'right')}
+                    </th>
+
+                    {/* Rent Breakdown */}
+                    <th className="px-3 py-2.5 text-right bg-emerald-50/20">
+                      {renderSortHeader('Rent Amount', 'rent_amount', 'right')}
+                    </th>
+                    <th className="px-3 py-2.5 text-right bg-emerald-50/20">
+                      {renderSortHeader('Rent Paid', 'paid_amount', 'right')}
+                    </th>
+                    <th className="px-3 py-2.5 text-right bg-emerald-50/20 border-r-2 border-slate-300">
+                      {renderSortHeader('Rent Balance', 'rent_balance', 'right')}
+                    </th>
+
+                    {/* TDS Breakdown */}
+                    <th className="px-3 py-2.5 text-right bg-amber-50/20">
+                      {renderSortHeader('TDS Amount', 'tds', 'right')}
+                    </th>
+                    <th className="px-3 py-2.5 text-right bg-amber-50/20">
+                      {renderSortHeader('Paid TDS', 'paid_tds', 'right')}
+                    </th>
+                    <th className="px-3 py-2.5 text-right bg-amber-50/20 border-r-2 border-slate-300">
+                      {renderSortHeader('TDS Withheld', 'tds_withheld', 'right')}
+                    </th>
+
+                    <th className="px-3 py-2.5 whitespace-nowrap">{renderSortHeader('Signature & Email', 'signature')}</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {sortedInvoices.map((inv) => (
-                    <tr
-                      key={inv.id}
-                      className={`hover:bg-slate-50/80 transition group ${
-                        selectedIds.has(inv.id) ? 'bg-blue-50/50' : ''
-                      }`}
-                    >
-                      {/* Checkbox Column */}
-                      <td className="px-4 py-3 text-center" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(inv.id)}
-                          onChange={() => handleToggleRow(inv.id)}
-                          className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                        />
-                      </td>
+                  {sortedInvoices.map((inv) => {
+                    const totalPaise = inv.total_amount_paise || 0;
+                    const tdsRequired = inv.tds_amount_paise || Math.round(totalPaise * 0.312);
+                    const rentAmount = inv.rent_amount_paise || Math.max(0, totalPaise - tdsRequired);
+                    const rentPaid = inv.paid_amount_paise || 0;
+                    const rentBalance = Math.max(0, rentAmount - rentPaid);
 
-                      {/* Invoice Number & Type Badge */}
-                      <td className="px-5 py-3">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono font-bold text-slate-900">
-                            {inv.invoice_number}
-                          </span>
-                          {inv.generation_type === 'manual' ? (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-purple-50 text-purple-700 border border-purple-200">
-                              Manual
+                    const tdsOutstanding = inv.tds_outstanding_paise !== undefined && inv.tds_outstanding_paise !== null
+                      ? inv.tds_outstanding_paise
+                      : tdsRequired;
+                    const paidTds = Math.max(0, tdsRequired - tdsOutstanding);
+                    const tdsWithheld = Math.max(0, tdsRequired - (inv.tds_refunded_paise || 0));
+
+                    const isRentFullyPaid = rentBalance === 0 && rentAmount > 0;
+                    const isRentPartial = rentPaid > 0 && rentBalance > 0;
+                    const isTdsFullyPaid = paidTds >= tdsRequired && tdsRequired > 0;
+                    const isBothPaid = isRentFullyPaid && isTdsFullyPaid;
+                    const isAnyPaid = rentPaid > 0 || paidTds > 0 || (inv.tds_refunded_paise || 0) > 0;
+
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
+                    const dueDateObj = inv.due_date ? new Date(inv.due_date) : null;
+                    if (dueDateObj) dueDateObj.setHours(0, 0, 0, 0);
+
+                    let overdueDays = 0;
+                    let dueInDays = 0;
+                    let isRentOverdue = false;
+                    let isDueToday = false;
+
+                    if (dueDateObj && rentBalance > 0) {
+                      const diffTime = today.getTime() - dueDateObj.getTime();
+                      const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+                      if (diffDays > 0) {
+                        isRentOverdue = true;
+                        overdueDays = diffDays;
+                      } else if (diffDays === 0) {
+                        isDueToday = true;
+                      } else {
+                        dueInDays = Math.abs(diffDays);
+                      }
+                    }
+
+                    // Row styling based on user request:
+                    // Paid row completely in green, partial in amber, overdue in red, not paid in grey
+                    let rowBgClass = 'bg-slate-50/70 hover:bg-slate-100/80 border-l-4 border-l-slate-300 text-slate-800';
+                    if (selectedIds.has(inv.id)) {
+                      rowBgClass = 'bg-blue-100/70 hover:bg-blue-100 border-l-4 border-l-blue-500 text-slate-900';
+                    } else if (isRentFullyPaid) {
+                      rowBgClass = 'bg-emerald-50/80 hover:bg-emerald-100/70 border-l-4 border-l-emerald-500 text-slate-900';
+                    } else if (isRentOverdue) {
+                      rowBgClass = 'bg-rose-50/80 hover:bg-rose-100/70 border-l-4 border-l-rose-500 text-slate-900';
+                    } else if (isRentPartial) {
+                      rowBgClass = 'bg-amber-50/80 hover:bg-amber-100/70 border-l-4 border-l-amber-500 text-slate-900';
+                    }
+
+                    return (
+                      <tr
+                        key={inv.id}
+                        className={`transition group ${rowBgClass}`}
+                      >
+                        {/* Checkbox Column */}
+                        <td className="px-3 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(inv.id)}
+                            onChange={() => handleToggleRow(inv.id)}
+                            className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          />
+                        </td>
+
+                        {/* Invoice Number & Type Badge */}
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono font-bold text-slate-900">
+                              {inv.invoice_number}
                             </span>
+                            {inv.generation_type === 'manual' ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-purple-50 text-purple-700 border border-purple-200">
+                                Manual
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-sky-50 text-sky-700 border border-sky-200">
+                                Monthly
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* Month & Date */}
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <span className="text-[10px] text-slate-500 font-mono block">
+                            {formatDate(inv.invoice_date)}
+                          </span>
+                          <span className="text-[9px] text-slate-400 block font-mono">
+                            Due: {formatDate(inv.due_date)}
+                          </span>
+                        </td>
+
+                        {/* Customer */}
+                        <td className="px-3 py-2.5">
+                          <span title={inv.customer_company_name} className="font-medium text-slate-900 block truncate max-w-[130px]">
+                            {inv.customer_company_name ? inv.customer_company_name.slice(0, 13) + '...' : ''}
+                          </span>
+                          <span title={inv.customer_email} className="text-[10px] text-slate-400 block truncate max-w-[130px]">
+                            {inv.customer_email ? inv.customer_email.slice(0, 15) + '...' : '—'}
+                          </span>
+                        </td>
+
+                        {/* Co-Owner */}
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-5 h-5 rounded bg-blue-50 text-blue-700 font-bold font-mono text-[10px] flex items-center justify-center border border-blue-200 shrink-0">
+                              {inv.owner_suffix}
+                            </span>
+                            <span title={inv.owner_name} className="font-medium text-slate-800 truncate max-w-[110px]">
+                              {inv.owner_name ? inv.owner_name.slice(0, 11) + '...' : ''}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* Total Amount + Below Text */}
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap border-r-2 border-slate-300">
+                          <span className="font-mono font-bold text-slate-900 block">
+                            {formatINR(totalPaise)}
+                          </span>
+                          {isBothPaid ? (
+                            <span className="text-[10px] text-emerald-700 font-semibold block">Fully Paid</span>
+                          ) : isAnyPaid ? (
+                            <span className="text-[10px] text-amber-600 font-semibold block">Partially Paid</span>
                           ) : (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-sky-50 text-sky-700 border border-sky-200">
-                              Monthly
+                            <span className="text-[10px] text-slate-400 font-medium block">Unpaid</span>
+                          )}
+                        </td>
+
+                        {/* Rent Amount */}
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono text-slate-800">
+                          {formatINR(rentAmount)}
+                        </td>
+
+                        {/* Rent Paid + Below Text */}
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono font-bold">
+                          <span className={rentPaid > 0 ? 'text-emerald-700' : 'text-slate-400 font-medium'}>
+                            {formatINR(rentPaid)}
+                          </span>
+                          {isRentFullyPaid ? (
+                            <span className="text-[10px] text-emerald-700 font-semibold block">Paid</span>
+                          ) : rentPaid === 0 ? (
+                            <span className="text-[10px] text-slate-400 font-medium block">Not Paid</span>
+                          ) : (
+                            <span className="text-[10px] text-amber-600 font-semibold block">
+                              Partial (Due {formatINR(rentBalance)})
                             </span>
                           )}
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* Month & Date */}
-                      <td className="px-5 py-3">
-                        <span className="text-[10px] text-slate-400 font-mono block">
-                          {formatDate(inv.invoice_date)} • Due: {formatDate(inv.due_date)}
-                        </span>
-                      </td>
-
-                      {/* Customer */}
-                      <td className="px-5 py-3">
-                        <span title={inv.customer_company_name} className="font-medium text-slate-900 block truncate max-w-xs">
-                          {inv.customer_company_name ? inv.customer_company_name.slice(0,13) + "..." : ''}
-                        </span>
-                        <span title={inv.customer_email} className="text-[10px] text-slate-400 block">{inv.customer_email ? inv.customer_email.slice(0,15) + "..." : '—'}</span>
-                      </td>
-
-                      {/* Co-Owner */}
-                      <td className="px-5 py-3">
-                        <div className="flex items-center gap-1.5">
-                          <span className="w-5 h-5 rounded bg-blue-50 text-blue-700 font-bold font-mono text-[10px] flex items-center justify-center border border-blue-200">
-                            {inv.owner_suffix}
-                          </span>
-                          <span title={inv.owner_name} className="font-medium text-slate-800 truncate max-w-[150px]">
-                            {inv.owner_name ? inv.owner_name.slice(0,13) + "..." : ''}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Total Amount */}
-                      <td className="px-5 py-3 text-right whitespace-nowrap">
-                        <span className="font-mono font-bold text-slate-900 block">
-                          {formatINR(inv.total_amount_paise)}
-                        </span>
-                      </td>
-
-                      {/* Paid Amount */}
-                      <td className="px-5 py-3 text-right whitespace-nowrap">
-                        {inv.paid_amount_paise > 0 ? (
-                          <span className="font-mono font-bold text-emerald-700 block">
-                            {formatINR(inv.paid_amount_paise)}
-                          </span>
-                        ) : (
-                          <span className="font-mono font-medium text-slate-400 block">
-                            ₹0.00
-                          </span>
-                        )}
-                      </td>
-
-                      {/* TDS Amount */}
-                      <td className="px-5 py-3 text-right whitespace-nowrap">
-                        <span className="font-mono font-medium text-amber-800 block">
-                          {formatINR(inv.tds_amount_paise || 0)}
-                        </span>
-                      </td>
-
-                      {/* Signature Status */}
-                      <td className="px-5 py-3">
-                        <Badge
-                          variant={inv.signature_status === 'signed' ? 'success' : 'default'}
-                          size="sm"
-                          dot
-                        >
-                          {inv.signature_status === 'signed' ? 'Digitally Signed' : 'Unsigned'}
-                        </Badge>
-                      </td>
-
-                      {/* Status - Single Clean Line */}
-                      <td className="px-5 py-3 whitespace-nowrap">
-                        {(() => {
-                          const zoho = getInvoiceZohoStatus(inv);
-                          return (
-                            <div className="inline-flex items-center gap-2 whitespace-nowrap">
-                              <Badge
-                                variant={zoho.variant}
-                                size="sm"
-                                dot
-                                className="whitespace-nowrap font-medium"
-                              >
-                                {zoho.label}
-                              </Badge>
-                              {inv.email_status === 'sent' ? (
-                                <span
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded whitespace-nowrap"
-                                  title={`Emailed to ${inv.last_emailed_to || inv.customer_email || 'tenant'}${inv.emailed_at ? ` on ${formatDate(inv.emailed_at)}` : ''}`}
-                                >
-                                  <Mail className="w-3 h-3 text-emerald-600 shrink-0" />
-                                  Sent
+                        {/* Rent Balance */}
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono border-r-2 border-slate-300">
+                          {rentBalance > 0 ? (
+                            <div>
+                              <span className={`font-bold px-1.5 py-0.5 rounded inline-block ${
+                                isRentOverdue ? 'text-rose-800 bg-rose-100/80' : 'text-slate-800 bg-slate-100'
+                              }`}>
+                                {formatINR(rentBalance)}
+                              </span>
+                              {isRentOverdue ? (
+                                <span className="text-[10px] text-rose-700 font-bold block mt-0.5">
+                                  Overdue {overdueDays} day{overdueDays > 1 ? 's' : ''}
+                                </span>
+                              ) : isDueToday ? (
+                                <span className="text-[10px] text-amber-700 font-semibold block mt-0.5">
+                                  Due Today
+                                </span>
+                              ) : dueInDays > 0 ? (
+                                <span className="text-[10px] text-slate-500 font-medium block mt-0.5">
+                                  Due in {dueInDays} day{dueInDays > 1 ? 's' : ''}
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 bg-slate-50 border border-slate-200/80 px-2 py-0.5 rounded whitespace-nowrap">
-                                  <Mail className="w-3 h-3 text-slate-400 shrink-0" />
-                                  Not Sent
+                                <span className="text-[10px] text-slate-400 font-medium block mt-0.5">
+                                  Pending
                                 </span>
                               )}
                             </div>
-                          );
-                        })()}
-                      </td>
+                          ) : (
+                            <div>
+                              <span className="text-emerald-700 font-bold block">₹0.00</span>
+                              <span className="text-[10px] text-emerald-700 font-semibold block mt-0.5">Paid</span>
+                            </div>
+                          )}
+                        </td>
+
+                        {/* TDS Amount */}
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono text-amber-900">
+                          {formatINR(tdsRequired)}
+                        </td>
+
+                        {/* Paid TDS + Below Text */}
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono font-bold">
+                          <span className={paidTds > 0 ? 'text-amber-900' : 'text-slate-400 font-medium'}>
+                            {formatINR(paidTds)}
+                          </span>
+                          {isTdsFullyPaid ? (
+                            <span className="text-[10px] text-emerald-700 font-semibold block">Paid</span>
+                          ) : paidTds === 0 ? (
+                            <span className="text-[10px] text-slate-400 font-medium block">Not Paid</span>
+                          ) : (
+                            <span className="text-[10px] text-amber-600 font-semibold block">
+                              Partial (Due {formatINR(tdsOutstanding)})
+                            </span>
+                          )}
+                        </td>
+
+                        {/* TDS Withheld */}
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono border-r-2 border-slate-300">
+                          {tdsWithheld > 0 ? (
+                            <span className="text-amber-800 font-bold bg-amber-50 px-1.5 py-0.5 rounded">
+                              {formatINR(tdsWithheld)}
+                            </span>
+                          ) : (
+                            <span className="text-emerald-700 font-medium">₹0.00</span>
+                          )}
+                        </td>
+
+                        {/* Signature & Email */}
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <div className="flex flex-col gap-1 items-start">
+                            <Badge
+                              variant={inv.signature_status === 'signed' ? 'success' : 'default'}
+                              size="sm"
+                              dot
+                            >
+                              {inv.signature_status === 'signed' ? 'Digitally Signed' : 'Unsigned'}
+                            </Badge>
+                            {inv.email_status === 'sent' ? (
+                              <span
+                                className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 rounded whitespace-nowrap"
+                                title={`Emailed to ${inv.last_emailed_to || inv.customer_email || 'tenant'}${inv.emailed_at ? ` on ${formatDate(inv.emailed_at)}` : ''}`}
+                              >
+                                <Mail className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
+                                Sent
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 bg-slate-50 border border-slate-200/80 px-1.5 py-0.5 rounded whitespace-nowrap">
+                                <Mail className="w-2.5 h-2.5 text-slate-400 shrink-0" />
+                                Not Sent
+                              </span>
+                            )}
+                          </div>
+                        </td>
 
                       {/* Actions */}
                       <td className="px-5 py-3 text-right">
@@ -1101,6 +1293,13 @@ export const InvoicesList = () => {
                             title="View Invoice Details"
                           >
                             <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => setEditingInvoice(inv)}
+                            className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded transition"
+                            title="Edit Invoice Details (Number, Dates, Month)"
+                          >
+                            <Pencil className="w-4 h-4" />
                           </button>
                           <button
                             onClick={() => handleDownloadPDF(inv)}
@@ -1132,11 +1331,39 @@ export const InvoicesList = () => {
                             title={
                               inv.status === 'paid' || inv.outstanding_amount_paise === 0
                                 ? 'Invoice is fully paid (Receipt already recorded)'
-                                : 'Record Payment Receipt (TDS 31.2%)'
+                                : 'Record Payment Receipt (Rent 68.8%)'
                             }
                           >
                             <Receipt className="w-4 h-4" />
                           </button>
+                          {(() => {
+                            const isTdsRecorded = (inv.tds_outstanding_paise !== undefined && inv.tds_outstanding_paise !== null)
+                              ? inv.tds_outstanding_paise === 0
+                              : false;
+                            return (
+                              <button
+                                onClick={() => {
+                                  if (isTdsRecorded) {
+                                    toast.info(`TDS for Invoice ${inv.invoice_number} is already recorded`);
+                                    return;
+                                  }
+                                  setTdsInvoice(inv);
+                                }}
+                                className={`p-1.5 rounded transition ${
+                                  isTdsRecorded
+                                    ? 'text-slate-300 cursor-not-allowed opacity-50'
+                                    : 'text-slate-400 hover:text-purple-600 hover:bg-purple-50'
+                                }`}
+                                title={
+                                  isTdsRecorded
+                                    ? 'TDS is already recorded for this invoice'
+                                    : 'Record TDS Deduction (31.2%)'
+                                }
+                              >
+                                <Calculator className="w-4 h-4" />
+                              </button>
+                            );
+                          })()}
                           {(inv.status === 'pending' || inv.status === 'overdue') && inv.paid_amount_paise === 0 && (
                             <button
                               onClick={() => handleDeleteInvoice(inv)}
@@ -1149,12 +1376,27 @@ export const InvoicesList = () => {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                  );
+                })}
                 </tbody>
               </table>
             </div>
           )}
         </CardBody>
+
+        {/* Backend Pagination Bar */}
+        <Pagination
+          currentPage={currentPage}
+          totalPages={pagination.totalPages || 1}
+          totalItems={pagination.total || sortedInvoices.length}
+          limit={itemsPerPage}
+          onPageChange={(p) => setCurrentPage(p)}
+          onLimitChange={(l) => {
+            setItemsPerPage(l);
+            setCurrentPage(1);
+          }}
+          limitOptions={[25, 50, 100]}
+        />
       </Card>
 
       {/* Generate Invoices Modal */}
@@ -1184,6 +1426,19 @@ export const InvoicesList = () => {
         onRefresh={() => fetchInvoices()}
       />
 
+      {/* Edit Invoice Modal */}
+      {editingInvoice && (
+        <EditInvoiceModal
+          isOpen={!!editingInvoice}
+          invoice={editingInvoice}
+          onClose={() => setEditingInvoice(null)}
+          onSuccess={() => {
+            fetchInvoices();
+            setEditingInvoice(null);
+          }}
+        />
+      )}
+
       {/* Send Email Modal */}
       <SendEmailModal
         isOpen={!!emailInvoiceId}
@@ -1211,6 +1466,14 @@ export const InvoicesList = () => {
         onSuccess={() => fetchInvoices()}
       />
 
+      {/* Record TDS Modal */}
+      <RecordTdsModal
+        isOpen={!!tdsInvoice}
+        initialInvoice={tdsInvoice}
+        onClose={() => setTdsInvoice(null)}
+        onSuccess={() => fetchInvoices()}
+      />
+
       {/* Delete Confirm Dialog */}
       <ConfirmDialog
         isOpen={deleteConfirm.isOpen}
@@ -1224,5 +1487,6 @@ export const InvoicesList = () => {
     </div>
   );
 };
+
 
 export default InvoicesList;

@@ -4,7 +4,7 @@ import { logActivity } from '../utils/logger.js';
 // GET /api/owners - List all owners with optional search and active filter
 export const getOwners = async (req, res) => {
   try {
-    const { search = '', status } = req.query;
+    const { search = '', status, page, limit } = req.query;
     let sql = 'SELECT * FROM owners WHERE 1=1';
     const params = [];
 
@@ -36,9 +36,24 @@ export const getOwners = async (req, res) => {
       })
     );
 
+    const total = ownerList.length;
+    const isAll = String(limit).toLowerCase() === 'all' || (!page && !limit);
+    const limitNum = isAll ? total : Math.max(1, parseInt(limit, 10) || 25);
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const totalPages = isAll || total === 0 ? 1 : Math.ceil(total / limitNum);
+
+    const startIndex = (pageNum - 1) * limitNum;
+    const pagedOwners = isAll ? ownerList : ownerList.slice(startIndex, startIndex + limitNum);
+
     res.json({
       success: true,
-      data: ownerList,
+      data: pagedOwners,
+      pagination: {
+        total,
+        page: isAll ? 1 : pageNum,
+        limit: limitNum,
+        totalPages,
+      },
     });
   } catch (error) {
     console.error('Error fetching owners:', error);

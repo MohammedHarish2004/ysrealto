@@ -24,6 +24,7 @@ export const ReportsList = () => {
   const [reportData, setReportData] = useState({
     invoices: [],
     receipts: [],
+    tdsRecords: [],
     tdsRefundedRecords: [],
     ownerBreakdown: [],
     summary: {
@@ -226,13 +227,209 @@ export const ReportsList = () => {
     });
   }, [reportData.invoices, statementSort]);
 
-  // Single Unified Export to CSV / Excel (Complete Statement, Co-Owner Breakdown, and TDS Settlements)
+  // Single Unified Statement of Account Export to CSV / Excel (Ledger format with running balance)
   const handleExportCSV = () => {
-    const invoices = sortedInvoices || [];
-    if (invoices.length === 0) {
-      toast.info('No statement records to export');
+    // 1. Compile Unified Statement Ledger Items
+    const items = [];
+
+    // Invoices (split into Net Rent invoice and TDS invoice rows when TDS exists)
+    const invoicesSource = (sortedInvoices && sortedInvoices.length > 0) ? sortedInvoices : (reportData.invoices || []);
+    invoicesSource.forEach((inv, invIdx) => {
+      const rawDate = inv.invoice_date || '';
+      const totalAmt = (inv.total_amount_paise || 0) / 100;
+      const tdsAmt = (inv.tds_amount_paise || 0) / 100;
+      const rentAmt = Math.max(0, totalAmt - tdsAmt);
+      const ownerLabel = `${inv.owner_name || ''}${inv.owner_suffix ? ` [${inv.owner_suffix}]` : ''}`;
+
+      if (tdsAmt > 0) {
+        // Row 1: Net Rent Invoice row (e.g. 301H: 6,880.00)
+        items.push({
+          rawDate,
+          date: formatDate(rawDate),
+          no: inv.invoice_number || '',
+          reference: inv.invoice_number || '',
+          detail: 'Invoice',
+          tenant: inv.customer_name || '',
+          coOwner: ownerLabel,
+          amount: rentAmt,
+          paidAmount: 0,
+          balanceChange: rentAmt, // Debit: Increases account receivable
+          remarks: inv.billing_month ? `Billing Month: ${inv.billing_month}` : '',
+          order: 1, // Invoices first on same date
+          invIndex: invIdx,
+          isTdsRow: 0,
+        });
+
+        // Row 2: TDS component row (e.g. 301H (TDS): 3,120.00) directly following Row 1
+        items.push({
+          rawDate,
+          date: formatDate(rawDate),
+          no: `${inv.invoice_number || ''} (TDS)`,
+          reference: inv.invoice_number || '',
+          detail: 'Invoice (TDS)',
+          tenant: inv.customer_name || '',
+          coOwner: ownerLabel,
+          amount: tdsAmt,
+          paidAmount: 0,
+          balanceChange: tdsAmt, // Debit: Increases account receivable
+          remarks: inv.billing_month ? `Billing Month: ${inv.billing_month} (TDS Withholding)` : '',
+          order: 1, // Invoices first on same date
+          invIndex: invIdx,
+          isTdsRow: 1,
+        });
+      } else {
+        items.push({
+          rawDate,
+          date: formatDate(rawDate),
+          no: inv.invoice_number || '',
+          reference: inv.invoice_number || '',
+          detail: 'Invoice',
+          tenant: inv.customer_name || '',
+          coOwner: ownerLabel,
+          amount: totalAmt,
+          paidAmount: 0,
+          balanceChange: totalAmt, // Debit: Increases account receivable
+          remarks: inv.billing_month ? `Billing Month: ${inv.billing_month}` : '',
+          order: 1, // Invoices first on same date
+          invIndex: invIdx,
+          isTdsRow: 0,
+        });
+      }
+    });
+
+    // Receipts (Bank Transfer & Credit Settlements)
+    (reportData.receipts || []).forEach((r) => {
+      const isCredit = r.payment_mode === 'Credit' || String(r.receipt_number).startsWith('CR-');
+      const creditApplied = (r.credit_applied_paise || 0) / 100;
+      const bankReceived = (r.amount_received_paise || 0) / 100;
+      const totalSettlement = r.total_settlement_paise ? (r.total_settlement_paise / 100) : (bankReceived + creditApplied);
+
+      let detail = 'Bank Receipt';
+      if (isCredit) {
+        detail = 'Credit Settlement';
+      } else if (creditApplied > 0) {
+        detail = 'Bank Transfer + Credit';
+      }
+
+      const rawDate = r.payment_date || (r.created_at ? r.created_at.split('T')[0] : '');
+
+      items.push({
+        rawDate,
+        date: formatDate(rawDate),
+        no: r.receipt_number || '',
+        reference: r.invoice_number || r.reference_number || '',
+        detail,
+        tenant: r.customer_name || '',
+        coOwner: `${r.owner_name || ''}${r.owner_suffix ? ` [${r.owner_suffix}]` : ''}`,
+        amount: 0,
+        paidAmount: totalSettlement,
+        balanceChange: -totalSettlement, // Credit: Decreases account receivable
+        remarks: `Linked to Invoice #${r.invoice_number || 'Direct'}${r.reference_number ? ` | Ref: ${r.reference_number}` : ''}`,
+        order: 2, // Receipts second on same date
+      });
+    });
+
+    // TDS Deductions & TDS Credits
+    (reportData.tdsRecords || []).forEach((t) => {
+      const tdsTotal = (t.tds_amount_paise || 0) / 100;
+
+      let detail = 'TDS Deduction';
+      if (t.payment_mode === 'Credit') {
+        detail = 'TDS Credit Settlement';
+      } else if (t.payment_mode) {
+        detail = `TDS (${t.payment_mode})`;
+      }
+
+      const rawDate = t.tds_date || (t.payment_date ? t.payment_date.split('T')[0] : '') || (t.created_at ? t.created_at.split('T')[0] : '');
+
+      items.push({
+        rawDate,
+        date: formatDate(rawDate),
+        no: (t.tds_number || '').replace(/^TDS[-\s]*/i, ''),
+        reference: t.invoice_number || '',
+        detail,
+        tenant: t.customer_name || '',
+        coOwner: `${t.owner_name || ''} [${t.owner_suffix || ''}]`,
+        amount: 0,
+        paidAmount: tdsTotal,
+        balanceChange: -tdsTotal, // Credit: Decreases account receivable
+        remarks: `Linked to Invoice #${t.invoice_number || 'Direct'}${t.certificate_number ? ` | Cert: ${t.certificate_number}` : ''}${t.status ? ` [${t.status}]` : ''}`,
+        order: 3, // TDS third on same date
+      });
+    });
+
+    if (items.length === 0) {
+      toast.info('No statement records to export with current filters');
       return;
     }
+
+    // Sort chronologically ascending so running balance flows properly
+    items.sort((a, b) => {
+      const timeA = new Date(a.rawDate || 0).getTime();
+      const timeB = new Date(b.rawDate || 0).getTime();
+      if (timeA !== timeB) return timeA - timeB;
+
+      // Group types: Invoices (1) -> Receipts (2) -> TDS (3)
+      if (a.order !== b.order) return a.order - b.order;
+
+      // For invoices on the same date:
+      // Keep each invoice's normal row immediately followed by its TDS row
+      if (a.order === 1 && b.order === 1) {
+        if (a.invIndex !== undefined && b.invIndex !== undefined && a.invIndex !== b.invIndex) {
+          return a.invIndex - b.invIndex;
+        }
+        return (a.isTdsRow || 0) - (b.isTdsRow || 0);
+      }
+
+      return 0;
+    });
+
+    // Calculate Running Balance
+    let runningBalance = 0;
+    const computedItems = items.map((item) => {
+      runningBalance += item.balanceChange;
+      return {
+        ...item,
+        balance: runningBalance,
+      };
+    });
+
+    // Filter summaries for header
+    const selectedOwner = owners.find((o) => String(o.id) === String(ownerFilter));
+    const selectedCustomer = customers.find((c) => String(c.id) === String(customerFilter));
+
+    const filterRows = [
+      ['STATEMENT OF ACCOUNT / FINANCIAL LEDGER'],
+      [],
+    ];
+
+    const statementHeaders = [
+      'Date',
+      'No.',
+      'Reference',
+      'Detail',
+      'Tenant',
+      'Co-Owner',
+      'Invoice Amount',
+      'Receipt Amount',
+      'Balance (INR)',
+    ];
+
+    const statementDataRows = computedItems.map((item) => [
+      `"${item.date || ''}"`,
+      `"${item.no || ''}"`,
+      `"${(item.reference || '').replace(/"/g, '""')}"`,
+      `"${item.detail || ''}"`,
+      `"${(item.tenant || '').replace(/"/g, '""')}"`,
+      `"${(item.coOwner || '').replace(/"/g, '""')}"`,
+      (item.detail.startsWith('Invoice') ? (item.amount || 0) : 0).toFixed(2),
+      (item.paidAmount || 0) > 0 ? (item.paidAmount || 0).toFixed(2) : '0.00',
+      (item.balance || 0).toFixed(2),
+    ]);
+
+    const totalAmount = computedItems.reduce((sum, it) => sum + (it.detail.startsWith('Invoice') ? it.amount : 0), 0);
+    const totalPaid = computedItems.reduce((sum, it) => sum + (it.paidAmount || 0), 0);
+    const finalBalance = runningBalance;
 
     const totalRow = [
       '"TOTAL"',
@@ -241,76 +438,74 @@ export const ReportsList = () => {
       '""',
       '""',
       '""',
-      (invoices.reduce((s, i) => s + (i.total_amount_paise || 0), 0) / 100).toFixed(2),
-      (invoices.reduce((s, i) => s + (i.rent_paid_paise || 0), 0) / 100).toFixed(2),
-      (invoices.reduce((s, i) => s + (i.rent_balance_paise || 0), 0) / 100).toFixed(2),
-      (invoices.reduce((s, i) => s + (i.tds_withheld_paise || 0), 0) / 100).toFixed(2),
-      (invoices.reduce((s, i) => s + (i.tds_received_paise || 0), 0) / 100).toFixed(2),
-      (invoices.reduce((s, i) => s + (i.computed_outstanding_paise || 0), 0) / 100).toFixed(2),
-      '""',
+      totalAmount.toFixed(2),
+      totalPaid.toFixed(2),
+      finalBalance.toFixed(2),
     ];
 
-    const statementRows = [
-      ['COMPLETE FINANCIAL STATEMENT'],
-      [
-        'Date',
-        'Invoice #',
-        'Billing Month',
-        'Tenant / Company Name',
-        'Co-Owner Name',
-        'Invoice Amount (INR)',
-        'Rent Paid (INR)',
-        'Rent Balance (INR)',
-        'TDS Withheld (INR)',
-        'TDS Received (INR)',
-        'Outstanding Due (INR)',
-        'Payment Status',
-      ],
-      ...invoices.map((inv) => [
-        `"${inv.invoice_date || ''}"`,
-        `"${inv.invoice_number || ''}"`,
-        `"${inv.billing_month || ''}"`,
-        `"${(inv.customer_name || '').replace(/"/g, '""')}"`,
-        `"${(inv.owner_name || '').replace(/"/g, '""')}"`,
-        ((inv.total_amount_paise || 0) / 100).toFixed(2),
-        ((inv.rent_paid_paise || 0) / 100).toFixed(2),
-        ((inv.rent_balance_paise || 0) / 100).toFixed(2),
-        ((inv.tds_withheld_paise || 0) / 100).toFixed(2),
-        ((inv.tds_received_paise || 0) / 100).toFixed(2),
-        ((inv.computed_outstanding_paise || 0) / 100).toFixed(2),
-        `"${inv.payment_status || ''}"`,
-      ]),
-      totalRow,
-      [],
+    const ownerTotalInvoiced = (reportData.ownerBreakdown || []).reduce((s, o) => s + (o.invoiced_paise || 0), 0) / 100;
+    const ownerTotalRent = (reportData.ownerBreakdown || []).reduce((s, o) => s + (o.rent_amount_paise || 0), 0) / 100;
+    const ownerTotalPaid = (reportData.ownerBreakdown || []).reduce((s, o) => s + (o.paid_paise || 0), 0) / 100;
+    const ownerTotalRentBal = (reportData.ownerBreakdown || []).reduce((s, o) => s + (o.rent_balance_paise || 0), 0) / 100;
+    const ownerTotalTdsAmt = (reportData.ownerBreakdown || []).reduce((s, o) => s + (o.tds_amount_paise || 0), 0) / 100;
+    const ownerTotalTdsRef = (reportData.ownerBreakdown || []).reduce((s, o) => s + (o.tds_refunded_paise || 0), 0) / 100;
+    const ownerTotalTdsWithheld = (reportData.ownerBreakdown || []).reduce((s, o) => s + (o.tds_paise || 0), 0) / 100;
+    const ownerTotalOutstanding = (reportData.ownerBreakdown || []).reduce((s, o) => s + (o.outstanding_paise || 0), 0) / 100;
+
+    const ownerTotalRow = [
+      '"TOTAL"',
+      '""',
+      ownerTotalInvoiced.toFixed(2),
+      ownerTotalRent.toFixed(2),
+      ownerTotalPaid.toFixed(2),
+      ownerTotalRentBal.toFixed(2),
+      ownerTotalTdsAmt.toFixed(2),
+      ownerTotalTdsRef.toFixed(2),
+      ownerTotalTdsWithheld.toFixed(2),
+      ownerTotalOutstanding.toFixed(2),
     ];
 
     const ownerRows = [
+      [],
       ['CO-OWNER FINANCIAL DISTRIBUTION BREAKDOWN'],
-      ['Co-Owner', 'Bank Name', 'Total Invoiced (INR)', 'Paid Rent (INR)', 'Rent Balance (INR)', 'TDS Withheld (INR)', 'TDS Refunded (INR)', 'Outstanding Rent (INR)'],
+      ['Co-Owner', 'Bank Name', 'Total Invoiced (INR)', 'Rent Amount (INR)', 'Paid Rent (INR)', 'Rent Balance (INR)', 'TDS Amount (INR)', 'TDS Refunded (INR)', 'TDS Withheld (INR)', 'Outstanding Due (INR)'],
       ...reportData.ownerBreakdown.map((o) => [
-        `"${o.owner_name}"`,
-        `"${extractBankName(o.bank_details)}"`,
-        (o.invoiced_paise / 100).toFixed(2),
-        (o.paid_paise / 100).toFixed(2),
+        `"${(o.owner_name || '').replace(/"/g, '""')}"`,
+        `"${(extractBankName(o.bank_details) || '').replace(/"/g, '""')}"`,
+        ((o.invoiced_paise || 0) / 100).toFixed(2),
+        ((o.rent_amount_paise || 0) / 100).toFixed(2),
+        ((o.paid_paise || 0) / 100).toFixed(2),
         ((o.rent_balance_paise || 0) / 100).toFixed(2),
-        (o.tds_paise / 100).toFixed(2),
+        ((o.tds_amount_paise || 0) / 100).toFixed(2),
         ((o.tds_refunded_paise || 0) / 100).toFixed(2),
-        (o.outstanding_paise / 100).toFixed(2),
+        ((o.tds_paise || 0) / 100).toFixed(2),
+        ((o.outstanding_paise || 0) / 100).toFixed(2),
       ]),
+      ownerTotalRow,
     ];
 
-    const allRows = [...statementRows, ...ownerRows];
+    const allRows = [...filterRows, statementHeaders, ...statementDataRows, totalRow, ...ownerRows];
     const csvContent = '\uFEFF' + allRows.map((e) => e.join(',')).join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
+    const filterSuffix = selectedOwner ? `_${selectedOwner.invoice_suffix}` : '';
+    const dateSuffix = new Date().toISOString().split('T')[0];
+
     link.href = url;
-    link.download = `Ys_Rialto_Financial_Report_${new Date().toISOString().split('T')[0]}.csv`;
+    link.setAttribute('download', `Statement_of_Account${filterSuffix}_${dateSuffix}.csv`);
+    link.style.visibility = 'hidden';
     document.body.appendChild(link);
     link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    toast.success('Financial report exported to CSV / Excel');
+
+    setTimeout(() => {
+      if (link.parentNode) {
+        document.body.removeChild(link);
+      }
+      URL.revokeObjectURL(url);
+    }, 1500);
+
+    toast.success(`Exported ${computedItems.length} statement records to CSV / Excel`);
   };
 
   return (
@@ -488,16 +683,37 @@ export const ReportsList = () => {
         <div className="overflow-x-auto">
           {loading ? (
             <div className="p-4">
-              <TableSkeleton rows={5} cols={11} />
+              <TableSkeleton rows={5} cols={13} />
             </div>
           ) : sortedInvoices.length === 0 ? (
             <div className="p-8 text-center text-slate-500 text-xs">
               No statement transactions found for the selected filters.
             </div>
           ) : (
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-semibold text-[11px] uppercase tracking-wider">
-                <tr>
+                {/* Top Category Band with Distinct Group Borders */}
+                <tr className="border-b border-slate-200 text-[10px]">
+                  <th colSpan={5} className="py-2 px-3 text-left font-bold text-slate-700 bg-slate-100/90 tracking-wider border-r-2 border-slate-300">
+                    Invoice Details
+                  </th>
+                  <th colSpan={3} className="py-2 px-3 text-center font-bold text-emerald-800 bg-emerald-50/80 tracking-wider border-r-2 border-slate-300">
+                    Rent Breakdown
+                  </th>
+                  <th colSpan={3} className="py-2 px-3 text-center font-bold text-amber-900 bg-amber-50/80 tracking-wider border-r-2 border-slate-300">
+                    TDS Breakdown
+                  </th>
+                  <th colSpan={1} className="py-2 px-3 text-center font-bold text-rose-900 bg-rose-100/70 tracking-wider border-r-2 border-slate-300">
+                    Outstanding
+                  </th>
+                  <th colSpan={1} className="py-2 px-3 text-center font-bold text-slate-700 bg-slate-100/90 tracking-wider">
+                    Status
+                  </th>
+                </tr>
+
+                {/* Column Headers */}
+                <tr className="bg-slate-50/90">
+                  {/* Group 1: Invoice Details (all in one border) */}
                   <th
                     className="py-3 px-3 cursor-pointer hover:bg-slate-100/60 select-none whitespace-nowrap"
                     onClick={() => handleStatementSort('invoice_date')}
@@ -535,7 +751,7 @@ export const ReportsList = () => {
                     </div>
                   </th>
                   <th
-                    className="py-3 px-3 text-right cursor-pointer hover:bg-slate-100/60 select-none whitespace-nowrap"
+                    className="py-3 px-3 text-right cursor-pointer hover:bg-slate-100/60 select-none whitespace-nowrap border-r-2 border-slate-300"
                     onClick={() => handleStatementSort('total_amount_paise')}
                   >
                     <div className="flex items-center justify-end gap-1">
@@ -543,156 +759,205 @@ export const ReportsList = () => {
                       {getSortIcon('total_amount_paise')}
                     </div>
                   </th>
+
+                  {/* Group 2: Rent Breakdown (three with separate border) */}
                   <th
-                    className="py-3 px-3 text-right cursor-pointer hover:bg-slate-100/60 select-none whitespace-nowrap"
+                    className="py-3 px-3 text-right cursor-pointer hover:bg-emerald-100/50 select-none whitespace-nowrap bg-emerald-50/20"
+                    onClick={() => handleStatementSort('rent_amount_paise')}
+                  >
+                    <div className="flex items-center justify-end gap-1">
+                      <span className="text-emerald-900 font-semibold">Rent Amount</span>
+                      {getSortIcon('rent_amount_paise')}
+                    </div>
+                  </th>
+                  <th
+                    className="py-3 px-3 text-right cursor-pointer hover:bg-emerald-100/50 select-none whitespace-nowrap bg-emerald-50/20"
                     onClick={() => handleStatementSort('rent_paid_paise')}
                   >
                     <div className="flex items-center justify-end gap-1">
-                      <span>Rent Paid</span>
+                      <span className="text-emerald-900 font-semibold">Rent Paid</span>
                       {getSortIcon('rent_paid_paise')}
                     </div>
                   </th>
                   <th
-                    className="py-3 px-3 text-right cursor-pointer hover:bg-slate-100/60 select-none whitespace-nowrap"
+                    className="py-3 px-3 text-right cursor-pointer hover:bg-emerald-100/50 select-none whitespace-nowrap bg-emerald-50/20 border-r-2 border-slate-300"
                     onClick={() => handleStatementSort('rent_balance_paise')}
                   >
                     <div className="flex items-center justify-end gap-1">
-                      <span>Rent Balance</span>
+                      <span className="text-rose-700 font-semibold">Rent Balance</span>
                       {getSortIcon('rent_balance_paise')}
                     </div>
                   </th>
+
+                  {/* Group 3: TDS Breakdown (three with separate border) */}
                   <th
-                    className="py-3 px-3 text-right cursor-pointer hover:bg-slate-100/60 select-none whitespace-nowrap"
+                    className="py-3 px-3 text-right cursor-pointer hover:bg-amber-100/50 select-none whitespace-nowrap bg-amber-50/20"
+                    onClick={() => handleStatementSort('tds_amount_paise')}
+                  >
+                    <div className="flex items-center justify-end gap-1">
+                      <span className="text-amber-900 font-semibold">TDS Amount</span>
+                      {getSortIcon('tds_amount_paise')}
+                    </div>
+                  </th>
+                  <th
+                    className="py-3 px-3 text-right cursor-pointer hover:bg-purple-100/50 select-none whitespace-nowrap bg-purple-50/20 text-purple-900"
+                    onClick={() => handleStatementSort('tds_refunded_paise')}
+                  >
+                    <div className="flex items-center justify-end gap-1">
+                      <span className="font-semibold">TDS Refunded</span>
+                      {getSortIcon('tds_refunded_paise')}
+                    </div>
+                  </th>
+                  <th
+                    className="py-3 px-3 text-right cursor-pointer hover:bg-amber-100/50 select-none whitespace-nowrap bg-amber-50/20 border-r-2 border-slate-300"
                     onClick={() => handleStatementSort('tds_withheld_paise')}
                   >
                     <div className="flex items-center justify-end gap-1">
-                      <span>TDS Withheld</span>
+                      <span className="text-amber-900 font-semibold">TDS Withheld</span>
                       {getSortIcon('tds_withheld_paise')}
                     </div>
                   </th>
+
+                  {/* Group 4: Outstanding Due (in one color) */}
                   <th
-                    className="py-3 px-3 text-right cursor-pointer hover:bg-slate-100/60 select-none whitespace-nowrap text-purple-900"
-                    onClick={() => handleStatementSort('tds_received_paise')}
-                  >
-                    <div className="flex items-center justify-end gap-1">
-                      <span>TDS Received</span>
-                      {getSortIcon('tds_received_paise')}
-                    </div>
-                  </th>
-                  <th
-                    className="py-3 px-3 text-right cursor-pointer hover:bg-slate-100/60 select-none whitespace-nowrap"
+                    className="py-3 px-3 text-right cursor-pointer hover:bg-rose-100 select-none whitespace-nowrap bg-rose-50/70 border-r-2 border-slate-300"
                     onClick={() => handleStatementSort('computed_outstanding_paise')}
                   >
-                    <div className="flex items-center justify-end gap-1">
-                      <span>Outstanding Due</span>
+                    <div className="flex items-center justify-end gap-1 text-rose-900">
+                      <span className="font-bold">Outstanding Due</span>
                       {getSortIcon('computed_outstanding_paise')}
                     </div>
                   </th>
+
+                  {/* Group 5: Status */}
                   <th className="py-3 px-3 text-center whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
-                {sortedInvoices.map((inv) => (
-                  <tr key={inv.invoice_id} className="hover:bg-slate-50/50">
-                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-500 font-mono text-[11px]">
-                      {formatDate(inv.invoice_date)}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">
-                      {inv.invoice_number}
-                    </td>
-                    <td className="py-2.5 px-3 font-medium text-slate-900 max-w-[170px] truncate" title={inv.customer_name}>
-                      {inv.customer_name?.length > 18 ? `${inv.customer_name.slice(0, 18)}...` : inv.customer_name}
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      <span className="font-medium text-slate-800">
-                        {inv.owner_name?.length > 15 ? `${inv.owner_name.slice(0, 15)}...` : inv.owner_name}
-                      </span>
-                      <span className="text-[10px] text-slate-400 ml-1">[{inv.owner_suffix}]</span>
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-bold text-slate-900 whitespace-nowrap">
-                      {formatINR(inv.total_amount_paise)}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-bold text-emerald-700 whitespace-nowrap bg-emerald-50/20">
-                      {formatINR(inv.rent_paid_paise || 0)}
-                    </td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                      {(inv.rent_balance_paise || 0) > 0 ? (
-                        <span className="font-semibold text-rose-600">
-                          {formatINR(inv.rent_balance_paise)}
+                {sortedInvoices.map((inv) => {
+                  const isPaid = (inv.rent_balance_paise || 0) === 0 && (inv.tds_withheld_paise || 0) === 0;
+                  const isPartial = !isPaid && ((inv.rent_paid_paise || 0) > 0 || (inv.tds_refunded_paise || 0) > 0);
+                  const statusLabel = isPaid ? 'Paid' : isPartial ? 'Partial' : 'Pending';
+
+                  return (
+                    <tr key={inv.invoice_id} className="hover:bg-slate-50/50">
+                      {/* Group 1: Invoice Details */}
+                      <td className="py-2.5 px-3 whitespace-nowrap text-slate-500 font-mono text-[11px]">
+                        {formatDate(inv.invoice_date)}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">
+                        {inv.invoice_number}
+                      </td>
+                      <td className="py-2.5 px-3 font-medium text-slate-900 max-w-[170px] truncate" title={inv.customer_name}>
+                        {inv.customer_name?.length > 18 ? `${inv.customer_name.slice(0, 18)}...` : inv.customer_name}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span className="font-medium text-slate-800">
+                          {inv.owner_name?.length > 15 ? `${inv.owner_name.slice(0, 15)}...` : inv.owner_name}
                         </span>
-                      ) : (
-                        <span className="font-medium text-slate-400">₹0.00</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap bg-amber-50/20">
-                      {(inv.tds_withheld_paise || 0) > 0 ? (
-                        <span className="font-semibold text-amber-800">
-                          {formatINR(inv.tds_withheld_paise)}
-                        </span>
-                      ) : (
-                        <span className="font-medium text-slate-400">₹0.00</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-semibold whitespace-nowrap bg-purple-50/20">
-                      {(inv.tds_received_paise || 0) > 0 ? (
-                        <span className="font-bold text-purple-800">
-                          {formatINR(inv.tds_received_paise)}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 text-[11px]">—</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-bold whitespace-nowrap">
-                      {(inv.computed_outstanding_paise || 0) > 0 ? (
-                        <span className="text-red-600">
-                          {formatINR(inv.computed_outstanding_paise)}
-                        </span>
-                      ) : (
-                        <span className="text-emerald-600 font-semibold">₹0.00</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                      <Badge
-                        variant={
-                          inv.payment_status === 'paid'
-                            ? 'success'
-                            : inv.payment_status === 'partially_paid' || inv.payment_status === 'partial'
-                            ? 'warning'
-                            : 'slate'
-                        }
-                        size="xs"
-                      >
-                        {inv.payment_status === 'paid'
-                          ? 'Paid'
-                          : inv.payment_status === 'partially_paid' || inv.payment_status === 'partial'
-                          ? 'Partial'
-                          : 'Pending'}
-                      </Badge>
-                    </td>
-                  </tr>
-                ))}
+                        <span className="text-[10px] text-slate-400 ml-1">[{inv.owner_suffix}]</span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-bold text-slate-900 whitespace-nowrap border-r-2 border-slate-300">
+                        {formatINR(inv.total_amount_paise)}
+                      </td>
+
+                      {/* Group 2: Rent Breakdown */}
+                      <td className="py-2.5 px-3 text-right font-semibold text-slate-800 whitespace-nowrap bg-emerald-50/15">
+                        {formatINR(inv.rent_amount_paise || 0)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-bold text-emerald-700 whitespace-nowrap bg-emerald-50/25">
+                        {formatINR(inv.rent_paid_paise || 0)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap bg-emerald-50/15 border-r-2 border-slate-300">
+                        {(inv.rent_balance_paise || 0) > 0 ? (
+                          <span className="font-semibold text-rose-600">
+                            {formatINR(inv.rent_balance_paise)}
+                          </span>
+                        ) : (
+                          <span className="font-medium text-slate-400">₹0.00</span>
+                        )}
+                      </td>
+
+                      {/* Group 3: TDS Breakdown */}
+                      <td className="py-2.5 px-3 text-right font-semibold text-slate-800 whitespace-nowrap bg-amber-50/15">
+                        {formatINR(inv.tds_amount_paise || 0)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-semibold whitespace-nowrap bg-purple-50/25">
+                        {(inv.tds_refunded_paise || 0) > 0 ? (
+                          <span className="font-bold text-purple-800">
+                            {formatINR(inv.tds_refunded_paise)}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 text-[11px]">—</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap bg-amber-50/15 border-r-2 border-slate-300">
+                        {(inv.tds_withheld_paise || 0) > 0 ? (
+                          <span className="font-semibold text-amber-800">
+                            {formatINR(inv.tds_withheld_paise)}
+                          </span>
+                        ) : (
+                          <span className="font-medium text-slate-400">₹0.00</span>
+                        )}
+                      </td>
+
+                      {/* Group 4: Outstanding Due (in one color) */}
+                      <td className="py-2.5 px-3 text-right font-bold whitespace-nowrap bg-rose-50/50 border-r-2 border-slate-300">
+                        {(inv.computed_outstanding_paise || 0) > 0 ? (
+                          <span className="text-rose-700">
+                            {formatINR(inv.computed_outstanding_paise)}
+                          </span>
+                        ) : (
+                          <span className="text-emerald-700 font-semibold">₹0.00</span>
+                        )}
+                      </td>
+
+                      {/* Group 5: Status */}
+                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                        <Badge
+                          variant={
+                            isPaid
+                              ? 'success'
+                              : isPartial
+                                ? 'warning'
+                                : 'slate'
+                          }
+                          size="xs"
+                        >
+                          {statusLabel}
+                        </Badge>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
-              <tfoot className="bg-slate-100/90 font-bold border-t-2 border-slate-300 text-slate-900">
+              <tfoot className="bg-slate-100/95 font-bold border-t-2 border-slate-300 text-slate-900">
                 <tr>
                   <td colSpan={4} className="py-3 px-3 text-left uppercase text-[11px] font-bold text-slate-800">
                     Total Statement ({sortedInvoices.length} Invoices)
                   </td>
-                  <td className="py-3 px-3 text-right font-bold text-slate-900">
+                  <td className="py-3 px-3 text-right font-bold text-slate-900 border-r-2 border-slate-300">
                     {formatINR(sortedInvoices.reduce((s, i) => s + (i.total_amount_paise || 0), 0))}
                   </td>
-                  <td className="py-3 px-3 text-right font-bold text-emerald-800">
+                  <td className="py-3 px-3 text-right font-bold text-slate-900 bg-emerald-50/20">
+                    {formatINR(sortedInvoices.reduce((s, i) => s + (i.rent_amount_paise || 0), 0))}
+                  </td>
+                  <td className="py-3 px-3 text-right font-bold text-emerald-800 bg-emerald-50/30">
                     {formatINR(sortedInvoices.reduce((s, i) => s + (i.rent_paid_paise || 0), 0))}
                   </td>
-                  <td className="py-3 px-3 text-right font-bold text-rose-700">
+                  <td className="py-3 px-3 text-right font-bold text-rose-700 bg-emerald-50/20 border-r-2 border-slate-300">
                     {formatINR(sortedInvoices.reduce((s, i) => s + (i.rent_balance_paise || 0), 0))}
                   </td>
-                  <td className="py-3 px-3 text-right font-bold text-amber-900">
+                  <td className="py-3 px-3 text-right font-bold text-slate-900 bg-amber-50/20">
+                    {formatINR(sortedInvoices.reduce((s, i) => s + (i.tds_amount_paise || 0), 0))}
+                  </td>
+                  <td className="py-3 px-3 text-right font-bold text-purple-900 bg-purple-50/30">
+                    {formatINR(sortedInvoices.reduce((s, i) => s + (i.tds_refunded_paise || 0), 0))}
+                  </td>
+                  <td className="py-3 px-3 text-right font-bold text-amber-900 bg-amber-50/20 border-r-2 border-slate-300">
                     {formatINR(sortedInvoices.reduce((s, i) => s + (i.tds_withheld_paise || 0), 0))}
                   </td>
-                  <td className="py-3 px-3 text-right font-bold text-purple-900">
-                    {formatINR(sortedInvoices.reduce((s, i) => s + (i.tds_received_paise || 0), 0))}
-                  </td>
-                  <td className="py-3 px-3 text-right font-bold text-red-700">
+                  <td className="py-3 px-3 text-right font-bold text-rose-800 bg-rose-100/70 border-r-2 border-slate-300">
                     {formatINR(sortedInvoices.reduce((s, i) => s + (i.computed_outstanding_paise || 0), 0))}
                   </td>
                   <td></td>
@@ -712,7 +977,7 @@ export const ReportsList = () => {
         <div className="overflow-x-auto">
           {loading ? (
             <div className="p-4">
-              <TableSkeleton rows={4} cols={7} />
+              <TableSkeleton rows={4} cols={11} />
             </div>
           ) : reportData.ownerBreakdown.length === 0 ? (
             <div className="p-8 text-center text-slate-500 text-xs">
@@ -722,37 +987,49 @@ export const ReportsList = () => {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-semibold text-[11px] uppercase tracking-wider">
                 <tr>
-                  <th className="py-3 px-4">Co-Owner</th>
-                  <th className="py-3 px-4">Suffix</th>
-                  <th className="py-3 px-4">Bank Name</th>
-                  <th className="py-3 px-4 text-right">Invoiced Amount</th>
-                  <th className="py-3 px-4 text-right">Paid Rent</th>
-                  <th className="py-3 px-4 text-right">TDS Withheld</th>
-                  <th className="py-3 px-4 text-right text-purple-800">TDS Refunded</th>
-                  <th className="py-3 px-4 text-right">Outstanding Due</th>
+                  <th className="py-3 px-3">Co-Owner</th>
+                  <th className="py-3 px-3">Suffix</th>
+                  <th className="py-3 px-3">Bank Name</th>
+                  <th className="py-3 px-3 text-right">Invoiced Amount</th>
+                  <th className="py-3 px-3 text-right">Rent Amount</th>
+                  <th className="py-3 px-3 text-right">Paid Rent</th>
+                  <th className="py-3 px-3 text-right">Rent Balance</th>
+                  <th className="py-3 px-3 text-right">TDS Amount</th>
+                  <th className="py-3 px-3 text-right text-purple-800">TDS Refunded</th>
+                  <th className="py-3 px-3 text-right">TDS Withheld</th>
+                  <th className="py-3 px-3 text-right font-bold text-rose-700 bg-rose-50/60">Outstanding Due</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
                 {reportData.ownerBreakdown.map((o) => (
                   <tr key={o.owner_id} className="hover:bg-slate-50/50">
-                    <td className="py-3 px-4 font-bold text-slate-900">{o.owner_name}</td>
-                    <td className="py-3 px-4 font-mono font-bold text-blue-600">[{o.invoice_suffix}]</td>
-                    <td className="py-3 px-4 text-slate-800 font-semibold text-[11px]">
+                    <td className="py-3 px-3 font-bold text-slate-900">{o.owner_name}</td>
+                    <td className="py-3 px-3 font-mono font-bold text-blue-600">[{o.invoice_suffix}]</td>
+                    <td className="py-3 px-3 text-slate-800 font-semibold text-[11px]">
                       {extractBankName(o.bank_details)}
                     </td>
-                    <td className="py-3 px-4 text-right font-medium text-slate-900">
+                    <td className="py-3 px-3 text-right font-medium text-slate-900">
                       {formatINR(o.invoiced_paise)}
                     </td>
-                    <td className="py-3 px-4 text-right font-semibold text-emerald-700">
+                    <td className="py-3 px-3 text-right font-medium text-slate-800">
+                      {formatINR(o.rent_amount_paise || 0)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-semibold text-emerald-700">
                       {formatINR(o.paid_paise)}
                     </td>
-                    <td className="py-3 px-4 text-right font-semibold text-amber-800">
-                      {formatINR(o.tds_paise)}
+                    <td className="py-3 px-3 text-right font-semibold text-rose-600">
+                      {formatINR(o.rent_balance_paise || 0)}
                     </td>
-                    <td className="py-3 px-4 text-right font-bold text-purple-700 bg-purple-50/40">
+                    <td className="py-3 px-3 text-right font-semibold text-amber-800">
+                      {formatINR(o.tds_amount_paise || 0)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-bold text-purple-700 bg-purple-50/40">
                       {formatINR(o.tds_refunded_paise || 0)}
                     </td>
-                    <td className="py-3 px-4 text-right font-bold text-red-600">
+                    <td className="py-3 px-3 text-right font-semibold text-amber-900">
+                      {formatINR(o.tds_paise || 0)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-bold text-rose-700 bg-rose-50/60">
                       {formatINR(o.outstanding_paise)}
                     </td>
                   </tr>

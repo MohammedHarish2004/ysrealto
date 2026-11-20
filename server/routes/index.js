@@ -1,4 +1,5 @@
 import express from 'express';
+import authRoutes from './authRoutes.js';
 import dashboardRoutes from './dashboardRoutes.js';
 import ownerRoutes from './ownerRoutes.js';
 import lineItemRoutes from './lineItemRoutes.js';
@@ -9,11 +10,12 @@ import settingsRoutes from './settingsRoutes.js';
 import receiptRoutes from './receiptRoutes.js';
 import tdsRoutes from './tdsRoutes.js';
 import reportRoutes from './reportRoutes.js';
+import { authMiddleware } from '../middlewares/authMiddleware.js';
 import { get } from '../database/db.js';
 
 const router = express.Router();
 
-// Health check endpoint
+// Health check endpoint (Public)
 router.get('/health', async (req, res) => {
   try {
     const dbCheck = await get('SELECT 1 as is_alive');
@@ -32,16 +34,19 @@ router.get('/health', async (req, res) => {
   }
 });
 
-// Mounted routes
-router.use('/dashboard', dashboardRoutes);
-router.use('/owners', ownerRoutes);
-router.use('/line-items', lineItemRoutes);
-router.use('/customers', customerRoutes);
-router.use('/logs', logsRoutes);
-router.use('/invoices', invoiceRoutes);
-router.use('/settings', settingsRoutes);
-router.use('/receipts', receiptRoutes);
-router.use('/tds', tdsRoutes);
-router.use('/reports', reportRoutes);
+// Auth Routes (Login is public, Me & Change-password are protected)
+router.use('/auth', authRoutes);
+
+// Protected Operational Routes
+router.use('/dashboard', authMiddleware, dashboardRoutes);
+router.use('/owners', authMiddleware, ownerRoutes);
+router.use('/line-items', authMiddleware, lineItemRoutes);
+router.use('/customers', authMiddleware, customerRoutes);
+router.use('/logs', authMiddleware, logsRoutes);
+router.use('/invoices', authMiddleware, invoiceRoutes);
+router.use('/settings', authMiddleware, settingsRoutes);
+router.use('/receipts', authMiddleware, receiptRoutes);
+router.use('/tds', authMiddleware, tdsRoutes);
+router.use('/reports', authMiddleware, reportRoutes);
 
 export default router;

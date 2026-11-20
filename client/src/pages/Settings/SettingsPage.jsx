@@ -16,6 +16,12 @@ import {
   EyeOff,
   Server,
   Lock,
+  Download,
+  Archive,
+  FolderArchive,
+  HardDrive,
+  Database,
+  Receipt,
 } from 'lucide-react';
 import { settingsService } from '../../services/api';
 import { Card, CardHeader, CardBody } from '../../components/Card';
@@ -164,6 +170,68 @@ Whats App No (UAE Contact No) : +97150 4000674`,
     }
   };
 
+  const [backingUp, setBackingUp] = useState(false);
+
+  const handleDownloadBackup = async () => {
+    try {
+      setBackingUp(true);
+      toast.info('Preparing complete system backup (.zip)...');
+
+      const response = await settingsService.downloadBackup();
+
+      let fileName = `ys_rialto_backup_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.zip`;
+      const disposition = response.headers.get('content-disposition');
+      if (disposition && disposition.indexOf('filename=') !== -1) {
+        const match = disposition.match(/filename="?([^";]+)"?/);
+        if (match && match[1]) fileName = match[1];
+      }
+
+      const blob = await response.blob();
+
+      // If browser supports showSaveFilePicker, prompt user to select destination folder (Downloads / custom)
+      if (typeof window.showSaveFilePicker === 'function') {
+        try {
+          const handle = await window.showSaveFilePicker({
+            suggestedName: fileName,
+            types: [
+              {
+                description: 'ZIP Archive (*.zip)',
+                accept: { 'application/zip': ['.zip'] },
+              },
+            ],
+          });
+          const writable = await handle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          toast.success(`Backup saved successfully: ${fileName}`);
+          return;
+        } catch (pickerErr) {
+          if (pickerErr.name === 'AbortError') {
+            toast.info('Backup save cancelled');
+            return;
+          }
+          console.warn('File picker warning, using direct download:', pickerErr);
+        }
+      }
+
+      // Fallback for browsers without showSaveFilePicker: direct download to Downloads folder
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success(`Backup downloaded to your Downloads folder: ${fileName}`);
+    } catch (err) {
+      console.error('Backup download error:', err);
+      toast.error(err.message || 'Failed to download system backup');
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-5xl">
       {/* Top Header */}
@@ -178,6 +246,17 @@ Whats App No (UAE Contact No) : +97150 4000674`,
         </div>
 
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            icon={Download}
+            onClick={handleDownloadBackup}
+            isLoading={backingUp}
+            className="text-emerald-700 hover:text-emerald-800 border-emerald-300 bg-emerald-50/60 hover:bg-emerald-100/60 font-semibold"
+            title="Download full backup (.zip) with database and all PDF files"
+          >
+            Backup System (.zip)
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -235,6 +314,18 @@ Whats App No (UAE Contact No) : +97150 4000674`,
         >
           <FileText className="w-4 h-4" />
           Invoices, Receipts & TDS Sequences
+        </button>
+
+        <button
+          onClick={() => setActiveTab('backup')}
+          className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition ${
+            activeTab === 'backup'
+              ? 'bg-blue-600 text-white shadow-2xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Archive className="w-4 h-4" />
+          System Backup (.zip)
         </button>
       </div>
 
@@ -704,6 +795,87 @@ Whats App No (UAE Contact No) : +97150 4000674`,
             </div>
           </CardBody>
         </Card>
+      )}
+
+      {/* TAB 4: SYSTEM DATA & STORAGE BACKUP */}
+      {activeTab === 'backup' && (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader
+              title="Complete System & Database Backup"
+              subtitle="Generate and download a compressed (.zip) archive containing the live database and all storage files"
+            />
+            <CardBody className="space-y-6 text-xs text-slate-700">
+              <div className="p-4 bg-blue-50/70 border border-blue-200/80 rounded-xl space-y-2">
+                <div className="flex items-center gap-2 font-bold text-blue-900 text-sm">
+                  <Archive className="w-4 h-4 text-blue-600" />
+                  What is included in this backup archive?
+                </div>
+                <p className="text-slate-600 leading-relaxed">
+                  Clicking the button below creates a complete, standalone <strong>ZIP bundle</strong> of your entire system. The archive contains:
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                  <div className="p-3 bg-white rounded-lg border border-blue-100 flex items-start gap-2.5 shadow-2xs">
+                    <Database className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold text-slate-900 block">Main Database (`storage/db/`)</span>
+                      <span className="text-[11px] text-slate-500">Live main SQLite database (`ys_rialto.db`). Cleaned and checkpointed with zero temporary WAL/SHM overhead.</span>
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-white rounded-lg border border-blue-100 flex items-start gap-2.5 shadow-2xs">
+                    <FileText className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold text-slate-900 block">Invoice PDF Files (`storage/invoices/`)</span>
+                      <span className="text-[11px] text-slate-500">All generated and itemized rental invoice PDF documents directly in one folder.</span>
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-white rounded-lg border border-blue-100 flex items-start gap-2.5 shadow-2xs">
+                    <Receipt className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold text-slate-900 block">Receipt PDF Files (`storage/receipts/`)</span>
+                      <span className="text-[11px] text-slate-500">All generated payment, transfer, and TDS settlement receipt PDF documents.</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 bg-emerald-50/70 border border-emerald-200/80 rounded-xl space-y-2">
+                <div className="flex items-center gap-2 font-semibold text-emerald-900 text-xs">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  Instant 1-Step Restoration:
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  To restore your entire system on any computer or server, simply extract and paste the backed-up <strong className="text-slate-800">storage</strong> folder directly into <strong className="text-slate-800">server/storage</strong>. All database tables, customer history, invoice PDFs, and receipt PDFs will be immediately restored with zero configuration!
+                </p>
+              </div>
+
+              <div className="p-4 bg-slate-50 border border-slate-200/80 rounded-xl space-y-2">
+                <div className="flex items-center gap-2 font-semibold text-slate-900 text-xs">
+                  <Download className="w-4 h-4 text-slate-600" />
+                  Selecting Download Location:
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  When you click <strong>Generate & Download Backup (.zip)</strong>, your browser will open a <strong>"Save As" dialog</strong> so you can choose the destination folder (such as <strong>Downloads</strong>, an external USB drive, or any folder on your computer). If direct save dialog is not supported by your browser, it will automatically save directly into your system's <strong>Downloads</strong> folder.
+                </p>
+              </div>
+
+              <div className="pt-2 flex items-center gap-3">
+                <Button
+                  variant="primary"
+                  size="md"
+                  icon={Download}
+                  onClick={handleDownloadBackup}
+                  isLoading={backingUp}
+                  className="bg-emerald-600 hover:bg-emerald-700 font-bold px-6 py-2.5 shadow-sm"
+                >
+                  Generate & Download Backup (.zip)
+                </Button>
+              </div>
+            </CardBody>
+          </Card>
+        </div>
       )}
     </div>
   );

@@ -202,7 +202,20 @@ export const getMonthlyPreview = async (req, res) => {
 // GET /api/invoices - List invoices with filtering
 export const getInvoices = async (req, res) => {
   try {
-    const { billing_month, customer_id, owner_id, status, search, generation_type, email_status, invoice_date, from_date, to_date } = req.query;
+    const {
+      billing_month,
+      customer_id,
+      owner_id,
+      status,
+      search,
+      generation_type,
+      email_status,
+      invoice_date,
+      from_date,
+      to_date,
+      page,
+      limit,
+    } = req.query;
 
     const todayStr = new Date().toISOString().split('T')[0];
 
@@ -228,6 +241,8 @@ export const getInvoices = async (req, res) => {
         (SELECT GROUP_CONCAT(item_name, ';;') FROM invoice_items WHERE invoice_id = i.id) AS item_names_concat,
         (SELECT pr.id FROM payments_receipts pr WHERE pr.invoice_id = i.id LIMIT 1) AS linked_receipt_id,
         (SELECT pr.receipt_number FROM payments_receipts pr WHERE pr.invoice_id = i.id LIMIT 1) AS linked_receipt_number,
+        COALESCE((SELECT SUM(tr.applied_amount_paise) FROM tds_records tr WHERE tr.invoice_id = i.id), 0) AS tds_paid_paise,
+        MAX(0, i.tds_amount_paise - COALESCE((SELECT SUM(tr.applied_amount_paise) FROM tds_records tr WHERE tr.invoice_id = i.id), 0)) AS calculated_tds_outstanding_paise,
         c.company_name AS customer_company_name,
         c.email AS customer_email,
         o.name AS owner_name,
@@ -264,12 +279,31 @@ export const getInvoices = async (req, res) => {
       params.push(owner_id);
     }
     if (status && status !== 'all') {
-      if (status === 'partially_paid') {
-        sql += " AND (i.status = 'partially_paid' OR i.status = 'partial' OR (i.paid_amount_paise > 0 AND i.outstanding_amount_paise > 0))";
-      } else if (status === 'pending') {
-        sql += " AND (i.status = 'pending' AND (i.paid_amount_paise = 0 OR i.paid_amount_paise IS NULL))";
+      if (status === 'partially_paid' || status === 'partial') {
+        sql += ` AND (
+          i.status = 'partial' OR i.status = 'partially_paid'
+          OR (
+            (i.paid_amount_paise > 0 OR (SELECT COUNT(*) FROM tds_records tr WHERE tr.invoice_id = i.id) > 0)
+            AND NOT (
+              i.paid_amount_paise >= (i.total_amount_paise - COALESCE(i.tds_amount_paise, 0))
+              AND COALESCE((SELECT SUM(tr.applied_amount_paise) FROM tds_records tr WHERE tr.invoice_id = i.id), 0) >= COALESCE(i.tds_amount_paise, 0)
+            )
+          )
+        )`;
       } else if (status === 'paid') {
-        sql += " AND (i.status = 'paid' OR (i.outstanding_amount_paise = 0 AND i.paid_amount_paise > 0))";
+        sql += ` AND (
+          i.status = 'paid'
+          OR (
+            i.paid_amount_paise >= (i.total_amount_paise - COALESCE(i.tds_amount_paise, 0))
+            AND COALESCE((SELECT SUM(tr.applied_amount_paise) FROM tds_records tr WHERE tr.invoice_id = i.id), 0) >= COALESCE(i.tds_amount_paise, 0)
+          )
+        )`;
+      } else if (status === 'pending') {
+        sql += ` AND (
+          (i.status = 'pending' OR i.status IS NULL)
+          AND (i.paid_amount_paise = 0 OR i.paid_amount_paise IS NULL)
+          AND COALESCE((SELECT SUM(tr.applied_amount_paise) FROM tds_records tr WHERE tr.invoice_id = i.id), 0) = 0
+        )`;
       } else {
         sql += ' AND i.status = ?';
         params.push(status);
@@ -297,7 +331,19 @@ export const getInvoices = async (req, res) => {
 
     const invoices = await all(sql, params);
 
-    // Calculate summary statistics
+    invoices.forEach((inv) => {
+      inv.tds_outstanding_paise = inv.calculated_tds_outstanding_paise;
+      const rentReq = (inv.total_amount_paise || 0) - (inv.tds_amount_paise || 0);
+      const isRentPaid = (inv.paid_amount_paise || 0) >= rentReq && rentReq > 0;
+      const isTdsPaid = (inv.tds_paid_paise || 0) >= (inv.tds_amount_paise || 0) && (inv.tds_amount_paise || 0) > 0;
+      if (isRentPaid && isTdsPaid) {
+        inv.status = 'paid';
+      } else if ((inv.paid_amount_paise || 0) > 0 || (inv.tds_paid_paise || 0) > 0 || (inv.tds_refunded_paise || 0) > 0) {
+        inv.status = 'partial';
+      }
+    });
+
+    // Calculate summary statistics across all filtered records
     const stats = {
       totalInvoices: invoices.length,
       totalAmountPaise: invoices.reduce((sum, inv) => sum + (inv.total_amount_paise || 0), 0),
@@ -307,9 +353,25 @@ export const getInvoices = async (req, res) => {
       unsentCount: invoices.filter((inv) => inv.email_status !== 'sent').length,
     };
 
+    // Pagination logic
+    const total = invoices.length;
+    const isAll = String(limit).toLowerCase() === 'all' || (!page && !limit);
+    const limitNum = isAll ? total : Math.max(1, parseInt(limit, 10) || 25);
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const totalPages = isAll || total === 0 ? 1 : Math.ceil(total / limitNum);
+
+    const startIndex = (pageNum - 1) * limitNum;
+    const pagedInvoices = isAll ? invoices : invoices.slice(startIndex, startIndex + limitNum);
+
     res.json({
       success: true,
-      data: invoices,
+      data: pagedInvoices,
+      pagination: {
+        total,
+        page: isAll ? 1 : pageNum,
+        limit: limitNum,
+        totalPages,
+      },
       stats,
     });
   } catch (error) {
@@ -386,6 +448,15 @@ export const getInvoiceById = async (req, res) => {
 
 // POST /api/invoices/generate-monthly - Generate monthly invoices for all active customers
 export const generateMonthlyInvoices = async (req, res) => {
+  // Track whether client is still connected (SSE can drop mid-stream)
+  let clientDisconnected = false;
+  req.on('close', () => { clientDisconnected = true; });
+
+  const safeSend = (data) => {
+    if (clientDisconnected || res.writableEnded) return;
+    try { res.write(`data: ${JSON.stringify(data)}\n\n`); } catch (e) { /* client gone */ }
+  };
+
   try {
     const {
       billing_month, // e.g. "2026-10"
@@ -396,29 +467,37 @@ export const generateMonthlyInvoices = async (req, res) => {
       apply_signature = true,
     } = req.body;
 
+    const isStream = req.query.stream === 'true' || req.headers.accept === 'text/event-stream';
+    if (isStream) {
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders?.();
+    }
+
+    const returnError = (msg) => {
+      if (isStream) {
+        safeSend({ error: true, message: msg });
+        try { res.end(); } catch (e) { /* already closed */ }
+        return;
+      }
+      return res.status(400).json({ success: false, message: msg });
+    };
+
     if (!billing_month || !/^\d{4}-\d{2}$/.test(billing_month)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid billing month format. Please use YYYY-MM (e.g. 2026-10)',
-      });
+      return returnError('Invalid billing month format. Please use YYYY-MM (e.g. 2026-10)');
     }
 
     // Fetch active owners
     const activeOwners = await all('SELECT * FROM owners WHERE is_active = 1 ORDER BY id ASC');
     if (activeOwners.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot generate invoices: No active owners found.',
-      });
+      return returnError('Cannot generate invoices: No active owners found.');
     }
 
     // Fetch active customers
     const activeCustomers = await all('SELECT * FROM customers WHERE is_active = 1 ORDER BY id ASC');
     if (activeCustomers.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot generate invoices: No active customers found.',
-      });
+      return returnError('Cannot generate invoices: No active customers found.');
     }
 
     // Compute default dates if not provided
@@ -454,9 +533,35 @@ export const generateMonthlyInvoices = async (req, res) => {
       [billing_month]
     );
     if (existingMonthlyInvoices && existingMonthlyInvoices.count >= totalExpectedInvoices && totalExpectedInvoices > 0) {
-      return res.status(400).json({
-        success: false,
-        message: `Monthly invoices for ${billing_month} have already been generated (${existingMonthlyInvoices.count}/${totalExpectedInvoices} invoices exist). To create an additional individual invoice, use the Create Invoice button.`,
+      return returnError(`Monthly invoices for ${billing_month} have already been generated (${existingMonthlyInvoices.count}/${totalExpectedInvoices} invoices exist). To create an additional individual invoice, use the Create Invoice button.`);
+    }
+
+    // Pre-calculate exact number of invoices to be generated in this run
+    let totalToGenerate = 0;
+    for (const customer of activeCustomers) {
+      const existing = await all(
+        "SELECT owner_id FROM invoices WHERE customer_id = ? AND billing_month = ? AND generation_type = 'monthly'",
+        [customer.id, billing_month]
+      );
+      const existingOwnerIds = new Set(existing.map((inv) => inv.owner_id));
+      for (const owner of activeOwners) {
+        if (!existingOwnerIds.has(owner.id)) {
+          totalToGenerate++;
+        }
+      }
+    }
+
+    if (totalToGenerate === 0) {
+      return returnError(`All ${totalExpectedInvoices} monthly invoices for ${billing_month} have already been generated.`);
+    }
+
+    if (isStream) {
+      safeSend({
+        current: 0,
+        total: totalToGenerate,
+        percent: 0,
+        statusText: `0 of ${totalToGenerate}`,
+        message: `Starting invoice generation: 0 of ${totalToGenerate} invoices...`,
       });
     }
 
@@ -619,31 +724,8 @@ export const generateMonthlyInvoices = async (req, res) => {
 
         const newInvoiceId = invoiceInsert.lastID;
 
-        // Auto-create TDS record tied to this Invoice with initial status = 'pending'
-        if (tdsAmountPaise > 0) {
-          const nextTdsNumber = await generateNextTdsNumber();
-          await run(
-            `INSERT INTO tds_records (
-              receipt_id,
-              invoice_id,
-              customer_id,
-              owner_id,
-              tds_number,
-              certificate_number,
-              tds_amount_paise,
-              outstanding_amount_paise,
-              status
-            ) VALUES (NULL, ?, ?, ?, ?, NULL, ?, ?, 'pending')`,
-            [
-              newInvoiceId,
-              customer.id,
-              owner.id,
-              nextTdsNumber,
-              tdsAmountPaise,
-              tdsAmountPaise,
-            ]
-          );
-        }
+        // Note: TDS records are NOT auto-created on invoice creation.
+        // They are only created when the user explicitly clicks "Record TDS".
 
         // Format items for insertion and PDF: dynamic month/year in title, and description below it
         const formattedItems = allocData.items.map((it) => {
@@ -750,6 +832,21 @@ export const generateMonthlyInvoices = async (req, res) => {
         });
 
         totalGeneratedAmountPaise += allocData.totalPaise;
+
+        if (isStream) {
+          const currentCount = generatedInvoices.length;
+          const pct = totalToGenerate > 0 ? Math.round((currentCount / totalToGenerate) * 100) : 100;
+          safeSend({
+            current: currentCount,
+            total: totalToGenerate,
+            percent: pct,
+            statusText: `${currentCount} of ${totalToGenerate}`,
+            invoiceNumber: invoiceNumber,
+            customerName: customer.company_name,
+            ownerName: owner.name,
+            message: `Generated #${invoiceNumber} for ${customer.company_name} (${owner.name}) - ${currentCount} of ${totalToGenerate}`,
+          });
+        }
       }
     }
 
@@ -773,6 +870,26 @@ export const generateMonthlyInvoices = async (req, res) => {
       ]
     );
 
+    if (isStream) {
+      safeSend({
+        done: true,
+        success: true,
+        current: generatedInvoices.length,
+        total: totalToGenerate,
+        percent: 100,
+        statusText: `${generatedInvoices.length} of ${totalToGenerate}`,
+        message: `Generated all ${generatedInvoices.length} invoices successfully for ${billing_month}`,
+        data: {
+          billing_month,
+          total_generated: generatedInvoices.length,
+          total_amount_paise: totalGeneratedAmountPaise,
+          invoices: generatedInvoices,
+          skipped: skippedCustomers,
+        },
+      });
+      return res.end();
+    }
+
     res.json({
       success: true,
       message: `Generated ${generatedInvoices.length} invoices successfully for ${billing_month}`,
@@ -786,6 +903,12 @@ export const generateMonthlyInvoices = async (req, res) => {
     });
   } catch (error) {
     console.error('Error generating monthly invoices:', error);
+    const isStream = req.query.stream === 'true' || req.headers.accept === 'text/event-stream';
+    if (isStream) {
+      safeSend({ error: true, message: error.message || 'Failed to generate monthly invoices' });
+      try { res.end(); } catch (e) { /* already closed */ }
+      return;
+    }
     res.status(500).json({ success: false, message: 'Failed to generate monthly invoices', error: error.message });
   }
 };
@@ -843,7 +966,16 @@ export const createManualInvoice = async (req, res) => {
     const pTo = period_to || `${billing_month}-${String(lastDayOfMonth).padStart(2, '0')}`;
 
     // Get next sequential invoice number for this owner (strictly sequence-based, never tied to customer)
-    const { nextNum: currentNumber, invoiceNumber } = await getNextInvoiceNumberForOwner(owner.invoice_suffix);
+    const { nextNum: currentNumber, invoiceNumber: autoInvoiceNumber } = await getNextInvoiceNumberForOwner(owner.invoice_suffix);
+    let invoiceNumber = autoInvoiceNumber;
+    if (req.body.invoice_number && req.body.invoice_number.trim()) {
+      const customNum = req.body.invoice_number.trim();
+      const dup = await get('SELECT id FROM invoices WHERE invoice_number = ?', [customNum]);
+      if (dup) {
+        return res.status(400).json({ success: false, message: `Invoice number "${customNum}" already exists` });
+      }
+      invoiceNumber = customNum;
+    }
 
     // Fetch master line items to lock descriptions to master
     const masterItems = await all('SELECT * FROM line_items');
@@ -972,31 +1104,8 @@ export const createManualInvoice = async (req, res) => {
 
     const invoiceId = result.lastID;
 
-    // Auto-create TDS record tied to this Invoice with initial status = 'pending'
-    if (tdsAmountPaise > 0) {
-      const nextTdsNumber = await generateNextTdsNumber();
-      await run(
-        `INSERT INTO tds_records (
-          receipt_id,
-          invoice_id,
-          customer_id,
-          owner_id,
-          tds_number,
-          certificate_number,
-          tds_amount_paise,
-          outstanding_amount_paise,
-          status
-        ) VALUES (NULL, ?, ?, ?, ?, NULL, ?, ?, 'pending')`,
-        [
-          invoiceId,
-          customer.id,
-          owner.id,
-          nextTdsNumber,
-          tdsAmountPaise,
-          tdsAmountPaise,
-        ]
-      );
-    }
+    // Note: TDS records are NOT auto-created on invoice creation.
+    // They are only created when the user explicitly clicks "Record TDS".
 
     // Insert items
     for (const itm of processedItems) {
@@ -1380,21 +1489,18 @@ const deleteInvoicePdfFiles = (invoice) => {
       candidateDirs.push(path.dirname(invoice.pdf_path));
     }
 
-    // 2. Scan year/month storage directory for any matching invoice PDF files
-    if (invoice.billing_month) {
-      const [year, month] = invoice.billing_month.split('-');
-      const storageInvoiceDir = path.resolve(config.storageDir, 'invoices', year, month);
-      candidateDirs.push(storageInvoiceDir);
+    // 2. Scan invoices storage directory for any matching invoice PDF files
+    const storageInvoiceDir = path.resolve(config.storageDir, 'invoices');
+    candidateDirs.push(storageInvoiceDir);
 
-      const safeNum = String(invoice.invoice_number).replace(/[^a-zA-Z0-9_-]/g, '_');
-      if (fs.existsSync(storageInvoiceDir)) {
-        const files = fs.readdirSync(storageInvoiceDir);
-        for (const f of files) {
-          if (f.startsWith(safeNum) && f.endsWith('.pdf')) {
-            try {
-              fs.unlinkSync(path.join(storageInvoiceDir, f));
-            } catch (e) { }
-          }
+    const safeNum = String(invoice.invoice_number).replace(/[^a-zA-Z0-9_-]/g, '_');
+    if (fs.existsSync(storageInvoiceDir)) {
+      const files = fs.readdirSync(storageInvoiceDir);
+      for (const f of files) {
+        if (f.startsWith(safeNum) && f.endsWith('.pdf')) {
+          try {
+            fs.unlinkSync(path.join(storageInvoiceDir, f));
+          } catch (e) { }
         }
       }
     }
@@ -1416,6 +1522,77 @@ const deleteInvoicePdfFiles = (invoice) => {
     }
   } catch (err) {
     console.error('Error deleting invoice PDF file:', err);
+  }
+};
+
+// PUT /api/invoices/:id - Update an invoice (number, dates, billing month)
+export const updateInvoice = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { invoice_number, invoice_date, due_date, billing_month, period_from, period_to } = req.body;
+
+    const invoice = await get('SELECT * FROM invoices WHERE id = ?', [id]);
+    if (!invoice) {
+      return res.status(404).json({ success: false, message: 'Invoice not found' });
+    }
+
+    let newInvoiceNumber = invoice.invoice_number;
+    if (invoice_number && invoice_number.trim() && invoice_number.trim() !== invoice.invoice_number) {
+      const cleanNum = invoice_number.trim();
+      const dup = await get('SELECT id FROM invoices WHERE invoice_number = ? AND id != ?', [cleanNum, id]);
+      if (dup) {
+        return res.status(400).json({ success: false, message: `Invoice number "${cleanNum}" already exists` });
+      }
+      newInvoiceNumber = cleanNum;
+    }
+
+    const newInvoiceDate = invoice_date || invoice.invoice_date;
+    const newDueDate = due_date || invoice.due_date;
+    const newBillingMonth = billing_month || invoice.billing_month;
+    const newPeriodFrom = period_from || invoice.period_from;
+    const newPeriodTo = period_to || invoice.period_to;
+
+    await run(
+      `UPDATE invoices SET 
+        invoice_number = ?, 
+        invoice_date = ?, 
+        due_date = ?, 
+        billing_month = ?,
+        period_from = ?,
+        period_to = ?,
+        updated_at = CURRENT_TIMESTAMP 
+       WHERE id = ?`,
+      [newInvoiceNumber, newInvoiceDate, newDueDate, newBillingMonth, newPeriodFrom, newPeriodTo, id]
+    );
+
+    // If invoice number changed, update and regenerate PDF
+    if (newInvoiceNumber !== invoice.invoice_number) {
+      try {
+        const freshInvoice = await get('SELECT * FROM invoices WHERE id = ?', [id]);
+        const customer = await get('SELECT * FROM customers WHERE id = ?', [invoice.customer_id]);
+        const owner = await get('SELECT * FROM owners WHERE id = ?', [invoice.owner_id]);
+        const items = await all('SELECT * FROM invoice_items WHERE invoice_id = ?', [id]);
+        const dscSettings = await getDscSettings();
+        dscSettings.is_signed = invoice.signature_status === 'signed';
+
+        if (invoice.pdf_path && fs.existsSync(invoice.pdf_path)) {
+          try { fs.unlinkSync(invoice.pdf_path); } catch (_) {}
+        }
+
+        const generated = await generateInvoicePDF(freshInvoice, customer, owner, items, dscSettings);
+        if (generated?.pdfPath) {
+          await run('UPDATE invoices SET pdf_path = ? WHERE id = ?', [generated.pdfPath, id]);
+        }
+      } catch (pdfErr) {
+        console.warn('PDF update warning on invoice edit:', pdfErr.message);
+      }
+    }
+
+    const updated = await get('SELECT * FROM invoices WHERE id = ?', [id]);
+    res.json({ success: true, message: 'Invoice updated successfully', data: updated });
+  } catch (err) {
+    console.error('Error updating invoice:', err);
+    res.status(500).json({ success: false, message: err.message });
   }
 };
 

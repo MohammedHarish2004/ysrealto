@@ -7,6 +7,7 @@ import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { TableSkeleton } from '../../components/Loader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { Pagination } from '../../components/Pagination';
 import { formatDate } from '../../utils/formatters';
 import { useToast } from '../../context/ToastContext';
 
@@ -14,6 +15,9 @@ export const MasterLogsList = () => {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [moduleFilter, setModuleFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(25);
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
   const [deleteConfirm, setDeleteConfirm] = useState({
     isOpen: false,
     title: '',
@@ -28,17 +32,20 @@ export const MasterLogsList = () => {
       setLoading(true);
       const params = {};
       if (moduleFilter !== 'all') params.module = moduleFilter;
+      params.page = page;
+      params.limit = limit;
 
       const res = await logsService.getActivityLogs(params);
       if (res && res.success) {
         setLogs(res.data || []);
+        if (res.pagination) setPagination(res.pagination);
       }
     } catch (err) {
       toast.error(err.message || 'Failed to load activity logs');
     } finally {
       setLoading(false);
     }
-  }, [moduleFilter]);
+  }, [moduleFilter, page, limit]);
 
   useEffect(() => {
     fetchLogs();
@@ -265,6 +272,18 @@ export const MasterLogsList = () => {
             </div>
           )}
         </CardBody>
+        <Pagination
+          currentPage={page}
+          totalPages={pagination.totalPages || 1}
+          totalItems={pagination.total || logs.length}
+          limit={limit}
+          onPageChange={setPage}
+          onLimitChange={(l) => {
+            setLimit(l);
+            setPage(1);
+          }}
+          limitOptions={[25, 50, 100]}
+        />
       </Card>
 
       <ConfirmDialog

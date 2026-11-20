@@ -19,6 +19,7 @@ import { Badge } from '../../components/Badge';
 import { EmptyState } from '../../components/EmptyState';
 import { TableSkeleton } from '../../components/Loader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { Pagination } from '../../components/Pagination';
 import { useToast } from '../../context/ToastContext';
 import { OwnerModal } from './OwnerModal';
 import { OwnerDetailModal } from './OwnerDetailModal';
@@ -28,6 +29,9 @@ export const OwnersList = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(25);
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
 
   // Modals state
   const [isAddEditOpen, setIsAddEditOpen] = useState(false);
@@ -53,10 +57,13 @@ export const OwnersList = () => {
       const params = {};
       if (search.trim()) params.search = search.trim();
       if (statusFilter !== 'all') params.status = statusFilter;
+      params.page = page;
+      params.limit = limit;
 
       const res = await ownerService.getAll(params);
       if (res && res.success) {
         setOwners(res.data || []);
+        if (res.pagination) setPagination(res.pagination);
       } else {
         throw new Error(res?.message || 'Failed to fetch owners');
       }
@@ -66,7 +73,7 @@ export const OwnersList = () => {
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter]);
+  }, [search, statusFilter, page, limit]);
 
   useEffect(() => {
     fetchOwners();
@@ -345,6 +352,18 @@ export const OwnersList = () => {
             </div>
           )}
         </CardBody>
+        <Pagination
+          currentPage={page}
+          totalPages={pagination.totalPages || 1}
+          totalItems={pagination.total || owners.length}
+          limit={limit}
+          onPageChange={setPage}
+          onLimitChange={(l) => {
+            setLimit(l);
+            setPage(1);
+          }}
+          limitOptions={[25, 50, 100]}
+        />
       </Card>
 
       {/* Add / Edit Owner Modal */}

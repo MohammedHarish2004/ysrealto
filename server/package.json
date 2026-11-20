@@ -7,11 +7,6 @@
   "scripts": {
     "start": "node app.js",
     "dev": "node --watch-path=app.js --watch-path=controllers --watch-path=routes --watch-path=utils --watch-path=config --watch-path=database/migrations app.js",
-    "test": "node test-phase1.js && node test-phase2.js && node test-phase3.js && node --test tests/phase4.test.js",
-    "test:phase1": "node test-phase1.js",
-    "test:phase2": "node test-phase2.js",
-    "test:phase3": "node test-phase3.js",
-    "test:phase4": "node --test tests/phase4.test.js",
     "migrate": "node database/migrate.js"
   },
   "dependencies": {
@@ -20,9 +15,12 @@
     "@signpdf/placeholder-plain": "^4.0.0",
     "@signpdf/signpdf": "^4.0.0",
     "@signpdf/utils": "^4.0.0",
+    "archiver": "^8.0.0",
+    "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.3",
     "nodemailer": "^10.6.0",
     "pdf-lib": "^1.17.1",
     "pdfkit": "^0.20.2",

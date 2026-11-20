@@ -23,6 +23,7 @@ export const RecordPaymentModal = ({ isOpen, onClose, onSuccess, initialInvoice 
   const [referenceNumber, setReferenceNumber] = useState('');
   const [description, setDescription] = useState('');
   const [amountReceived, setAmountReceived] = useState('');
+  const [customReceiptNumber, setCustomReceiptNumber] = useState('');
 
   // Credit State
   const [availableCredit, setAvailableCredit] = useState(0);
@@ -218,6 +219,7 @@ export const RecordPaymentModal = ({ isOpen, onClose, onSuccess, initialInvoice 
     try {
       setSubmitting(true);
       const payload = {
+        receipt_number: customReceiptNumber.trim() || undefined,
         customer_id: parseInt(customerId, 10),
         owner_id: parseInt(ownerId, 10),
         invoice_id: invoiceId ? parseInt(invoiceId, 10) : null,
@@ -358,6 +360,20 @@ export const RecordPaymentModal = ({ isOpen, onClose, onSuccess, initialInvoice 
           </div>
         </div>
 
+        {/* Receipt Number (Optional / Custom Zoho Number) */}
+        <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+          <label className="block text-[11px] font-semibold text-slate-700 mb-0.5">
+            Receipt Number <span className="text-slate-400 font-normal lowercase">(optional - leave blank to auto-sequence or enter Zoho receipt #)</span>
+          </label>
+          <input
+            type="text"
+            value={customReceiptNumber}
+            onChange={(e) => setCustomReceiptNumber(e.target.value)}
+            placeholder="e.g. 301H or custom Zoho receipt number"
+            className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-mono font-bold text-blue-700 focus:outline-none focus:ring-1 focus:ring-blue-600 bg-white"
+          />
+        </div>
+
         {/* Invoice Breakdown or Advance Notice */}
         {invoiceId && (() => {
           const selectedInv = unpaidInvoices.find((i) => String(i.id) === String(invoiceId));
@@ -375,7 +391,7 @@ export const RecordPaymentModal = ({ isOpen, onClose, onSuccess, initialInvoice 
                   TDS on Invoice, not on Receipt
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-2 pt-1 border-t border-blue-200/60 text-[11px]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-blue-200/60 text-[11px]">
                 <div>
                   <span className="text-slate-500 block">Total Invoiced:</span>
                   <span className="font-semibold text-slate-800">{formatINR(total)}</span>
@@ -383,6 +399,10 @@ export const RecordPaymentModal = ({ isOpen, onClose, onSuccess, initialInvoice 
                 <div>
                   <span className="text-amber-800 block">Less: TDS ({tdsRatePct}%):</span>
                   <span className="font-semibold text-amber-900">- {formatINR(tds)}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Current Outstanding:</span>
+                  <span className="font-bold text-amber-900">{formatINR(netCash)}</span>
                 </div>
                 <div>
                   <span className="text-emerald-700 block">Net Bank Receivable:</span>

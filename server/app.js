@@ -4,6 +4,14 @@ import { config } from './config/index.js';
 import routes from './routes/index.js';
 import { runMigrations } from './database/migrate.js';
 
+// Prevent server crash on unhandled promise rejections / uncaught exceptions
+process.on('uncaughtException', (err) => {
+  console.error('[FATAL] Uncaught Exception — server staying alive:', err);
+});
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[FATAL] Unhandled Rejection — server staying alive:', reason);
+});
+
 const app = express();
 
 // Middleware

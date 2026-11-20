@@ -24,6 +24,7 @@ import { StatCard } from '../../components/StatCard';
 import { EmptyState } from '../../components/EmptyState';
 import { TableSkeleton } from '../../components/Loader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { Pagination } from '../../components/Pagination';
 import { formatINR, formatDate } from '../../utils/formatters';
 import { useToast } from '../../context/ToastContext';
 import { RecordPaymentModal } from './RecordPaymentModal';
@@ -73,6 +74,20 @@ export const ReceiptsList = () => {
     key: 'id',
     direction: 'desc', // Latest created receipt first
   });
+
+  // Pagination
+  const [bankPage, setBankPage] = useState(1);
+  const [bankLimit, setBankLimit] = useState(25);
+  const [creditPage, setCreditPage] = useState(1);
+  const [creditLimit, setCreditLimit] = useState(25);
+
+  useEffect(() => {
+    setBankPage(1);
+  }, [bankSearch, bankCustomerFilter, bankOwnerFilter, bankDateFrom, bankDateTo]);
+
+  useEffect(() => {
+    setCreditPage(1);
+  }, [creditSearch, creditCustomerFilter, creditOwnerFilter, creditDateFrom, creditDateTo]);
 
   // Modals
   const [isRecordModalOpen, setIsRecordModalOpen] = useState(false);
@@ -264,91 +279,6 @@ export const ReceiptsList = () => {
   const isSingleTenant = uniqueCustomerIds.size === 1;
   const focusedCustomerName = isSingleTenant && selectedList.length > 0 ? selectedList[0].customer_name : '';
 
-  // Export currently filtered table to CSV/Excel
-  const handleExportFiltered = () => {
-    const isBank = activeTab === 'bank';
-    const items = isBank ? sortedBankReceipts : sortedCreditReceipts;
-
-    if (items.length === 0) {
-      toast.info(`No ${isBank ? 'bank receipts' : 'credit settlements'} to export with current filters`);
-      return;
-    }
-
-    if (isBank) {
-      const headers = [
-        'Receipt #',
-        'Payment Date',
-        'Tenant / Company Name',
-        'Tenant Email',
-        'Co-Owner Name',
-        'Owner Suffix',
-        'Amount Received (INR)',
-        'Payment Mode',
-        'Transaction Ref / UTR',
-        'Linked Invoice #',
-        'Email Status',
-      ];
-      const rows = items.map((r) => [
-        `"${r.receipt_number || ''}"`,
-        `"${r.payment_date || ''}"`,
-        `"${(r.customer_name || '').replace(/"/g, '""')}"`,
-        `"${(r.customer_email || '').replace(/"/g, '""')}"`,
-        `"${(r.owner_name || '').replace(/"/g, '""')}"`,
-        `"${r.owner_suffix || ''}"`,
-        ((r.amount_received_paise || 0) / 100).toFixed(2),
-        `"${r.payment_mode || 'Bank Transfer'}"`,
-        `"${(r.reference_number || '').replace(/"/g, '""')}"`,
-        `"${r.invoice_number || 'Direct'}"`,
-        `"${r.email_status || 'unsent'}"`,
-      ]);
-      const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((row) => row.join(','))].join('\r\n');
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `Bank_Receipts_${new Date().toISOString().split('T')[0]}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      toast.success(`Exported ${items.length} Bank Receipt(s) to CSV`);
-    } else {
-      const headers = [
-        'Credit #',
-        'Date',
-        'Tenant / Company Name',
-        'Co-Owner Name',
-        'Payment Mode',
-        'Prior Credit Balance (INR)',
-        'Credit Applied (INR)',
-        'Remaining Credit Balance (INR)',
-        'Linked Invoice #',
-      ];
-      const rows = items.map((r) => [
-        `"${r.receipt_number || ''}"`,
-        `"${r.payment_date || ''}"`,
-        `"${(r.customer_name || '').replace(/"/g, '""')}"`,
-        `"${(r.owner_name || '').replace(/"/g, '""')}"`,
-        `"${r.payment_mode || 'Credit'}"`,
-        ((r.prior_credit_paise || 0) / 100).toFixed(2),
-        ((r.credit_applied_paise || 0) / 100).toFixed(2),
-        ((r.credit_balance_after_paise || 0) / 100).toFixed(2),
-        `"${r.invoice_number || ''}"`,
-      ]);
-      const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((row) => row.join(','))].join('\r\n');
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `Credit_Settlements_${new Date().toISOString().split('T')[0]}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      toast.success(`Exported ${items.length} Credit Settlement(s) to CSV`);
-    }
-  };
-
   const handleSelectAll = (e) => {
     if (e.target.checked) {
       setSelectedIds(new Set(filteredBankReceipts.map((r) => r.id)));
@@ -415,16 +345,6 @@ export const ReceiptsList = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            variant="outline"
-            size="sm"
-            icon={Download}
-            onClick={handleExportFiltered}
-            title="Export currently filtered list to CSV"
-          >
-            Export ({activeTab === 'bank' ? sortedBankReceipts.length : sortedCreditReceipts.length})
-          </Button>
-
           {activeTab === 'bank' && selectedIds.size > 0 && (
             <Button
               variant="outline"
@@ -461,7 +381,7 @@ export const ReceiptsList = () => {
           value={formatINR(stats.totalReceivedPaise)}
           icon={CheckCircle2}
           variant="green"
-          subtitle="Actual bank credit"
+          subtitle="Actual bank amount"
         />
         <StatCard
           title="Customer Bank Credits"
@@ -836,7 +756,9 @@ export const ReceiptsList = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {sortedBankReceipts.map((r) => (
+                  {sortedBankReceipts
+                    .slice((bankPage - 1) * bankLimit, bankPage * bankLimit)
+                    .map((r) => (
                     <tr
                       key={r.id}
                       className={`hover:bg-slate-50/50 transition ${selectedIds.has(r.id) ? 'bg-blue-50/50' : ''}`}
@@ -870,11 +792,30 @@ export const ReceiptsList = () => {
                         </span>
                         <span className="text-[10px] text-slate-400 ml-1">[{r.owner_suffix}]</span>
                       </td>
-                      <td className="py-3 px-3 text-slate-600 text-xs whitespace-nowrap">
-                        {r.payment_mode || 'Bank Transfer'}
+                      <td className="py-3 px-3 text-xs whitespace-nowrap">
+                        {r.credit_applied_paise > 0 ? (
+                          <div>
+                            <span className="inline-flex items-center text-[11px] font-semibold text-purple-700 bg-purple-50/80 border border-purple-200 px-1.5 py-0.5 rounded">
+                              {r.payment_mode || 'Bank Transfer + Credit'}
+                            </span>
+                            <div className="text-[10px] text-purple-700 font-semibold mt-0.5 whitespace-nowrap">
+                              {formatINR(r.amount_received_paise || 0)} Transfer + {formatINR(r.credit_applied_paise)} Credit
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-600">
+                            {r.payment_mode || 'Bank Transfer'}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-right font-bold text-emerald-700 bg-emerald-50/30">
-                        <div>{formatINR(r.amount_received_paise)}</div>
+                        <div>
+                          {formatINR(
+                            r.credit_applied_paise > 0
+                              ? (r.total_settlement_paise || ((r.amount_received_paise || 0) + (r.credit_applied_paise || 0)))
+                              : r.amount_received_paise
+                          )}
+                        </div>
                         {r.excess_amount_paise > 0 && (
                           <div className="text-[10px] text-emerald-800 font-semibold" title="Excess credited to tenant account for future dues">
                             +{formatINR(r.excess_amount_paise)} Credit
@@ -968,6 +909,18 @@ export const ReceiptsList = () => {
               </table>
             )}
           </div>
+          <Pagination
+            currentPage={bankPage}
+            totalPages={Math.ceil(sortedBankReceipts.length / bankLimit) || 1}
+            totalItems={sortedBankReceipts.length}
+            limit={bankLimit}
+            onPageChange={setBankPage}
+            onLimitChange={(l) => {
+              setBankLimit(l);
+              setBankPage(1);
+            }}
+            limitOptions={[25, 50, 100]}
+          />
         </Card>
       )}
 
@@ -1046,7 +999,9 @@ export const ReceiptsList = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-purple-100 text-slate-700">
-                  {sortedCreditReceipts.map((r) => (
+                  {sortedCreditReceipts
+                    .slice((creditPage - 1) * creditLimit, creditPage * creditLimit)
+                    .map((r) => (
                     <tr key={r.id} className="hover:bg-purple-50/40 transition">
                       <td className="py-3 px-3 font-bold text-purple-950">
                         <button
@@ -1151,6 +1106,18 @@ export const ReceiptsList = () => {
               </table>
             )}
           </div>
+          <Pagination
+            currentPage={creditPage}
+            totalPages={Math.ceil(sortedCreditReceipts.length / creditLimit) || 1}
+            totalItems={sortedCreditReceipts.length}
+            limit={creditLimit}
+            onPageChange={setCreditPage}
+            onLimitChange={(l) => {
+              setCreditLimit(l);
+              setCreditPage(1);
+            }}
+            limitOptions={[25, 50, 100]}
+          />
         </Card>
       )}
 

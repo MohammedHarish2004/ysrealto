@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import bcrypt from 'bcryptjs';
 import { exec, get, all, run } from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -186,6 +187,21 @@ Whats App No (UAE Contact No) : +97150 4000674`;
     }
   } catch (err) {
     console.error('Migration smtp settings error:', err);
+  }
+
+  // Ensure default admin user exists
+  try {
+    const existingAdmin = await get("SELECT id FROM admin_users WHERE username = 'admin'");
+    if (!existingAdmin) {
+      const passwordHash = bcrypt.hashSync('admin123', 10);
+      await run(
+        "INSERT INTO admin_users (username, password_hash) VALUES (?, ?)",
+        ['admin', passwordHash]
+      );
+      console.log("Default admin account created: admin / admin123");
+    }
+  } catch (err) {
+    console.error('Migration admin_users seed error:', err);
   }
 
   console.log('All migrations applied successfully.');

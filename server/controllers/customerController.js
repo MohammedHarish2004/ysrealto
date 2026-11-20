@@ -19,7 +19,7 @@ const fetchCustomerLineItems = async (customerId) => {
 // GET /api/customers - List all customers with monthly total amount & line items
 export const getCustomers = async (req, res) => {
   try {
-    const { search = '', status } = req.query;
+    const { search = '', status, page, limit } = req.query;
     let sql = 'SELECT * FROM customers WHERE 1=1';
     const params = [];
 
@@ -58,9 +58,24 @@ export const getCustomers = async (req, res) => {
       })
     );
 
+    const total = detailedCustomers.length;
+    const isAll = String(limit).toLowerCase() === 'all' || (!page && !limit);
+    const limitNum = isAll ? total : Math.max(1, parseInt(limit, 10) || 25);
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const totalPages = isAll || total === 0 ? 1 : Math.ceil(total / limitNum);
+
+    const startIndex = (pageNum - 1) * limitNum;
+    const pagedCustomers = isAll ? detailedCustomers : detailedCustomers.slice(startIndex, startIndex + limitNum);
+
     res.json({
       success: true,
-      data: detailedCustomers,
+      data: pagedCustomers,
+      pagination: {
+        total,
+        page: isAll ? 1 : pageNum,
+        limit: limitNum,
+        totalPages,
+      },
     });
   } catch (error) {
     console.error('Error fetching customers:', error);

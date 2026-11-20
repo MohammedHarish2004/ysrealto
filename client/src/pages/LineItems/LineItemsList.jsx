@@ -7,6 +7,7 @@ import { Badge } from '../../components/Badge';
 import { EmptyState } from '../../components/EmptyState';
 import { TableSkeleton } from '../../components/Loader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { Pagination } from '../../components/Pagination';
 import { useToast } from '../../context/ToastContext';
 import { LineItemModal } from './LineItemModal';
 
@@ -14,6 +15,9 @@ export const LineItemsList = () => {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(25);
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
@@ -31,16 +35,21 @@ export const LineItemsList = () => {
   const fetchItems = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await lineItemService.getAll({ search: search.trim() });
+      const res = await lineItemService.getAll({
+        search: search.trim(),
+        page,
+        limit,
+      });
       if (res && res.success) {
         setItems(res.data || []);
+        if (res.pagination) setPagination(res.pagination);
       }
     } catch (err) {
       toast.error(err.message || 'Failed to load line items');
     } finally {
       setLoading(false);
     }
-  }, [search]);
+  }, [search, page, limit]);
 
   useEffect(() => {
     fetchItems();
@@ -239,6 +248,18 @@ export const LineItemsList = () => {
             </div>
           )}
         </CardBody>
+        <Pagination
+          currentPage={page}
+          totalPages={pagination.totalPages || 1}
+          totalItems={pagination.total || items.length}
+          limit={limit}
+          onPageChange={setPage}
+          onLimitChange={(l) => {
+            setLimit(l);
+            setPage(1);
+          }}
+          limitOptions={[25, 50, 100]}
+        />
       </Card>
 
       <LineItemModal

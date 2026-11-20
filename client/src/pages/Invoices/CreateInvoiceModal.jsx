@@ -67,7 +67,14 @@ export const CreateInvoiceModal = ({
   ]);
   const [submitting, setSubmitting] = useState(false);
   const [nextInvoiceNumber, setNextInvoiceNumber] = useState('');
+  const [customInvoiceNumber, setCustomInvoiceNumber] = useState('');
   const [loadingNextNumber, setLoadingNextNumber] = useState(false);
+
+  useEffect(() => {
+    if (nextInvoiceNumber) {
+      setCustomInvoiceNumber(nextInvoiceNumber);
+    }
+  }, [nextInvoiceNumber]);
 
   // Fetch master line items
   useEffect(() => {
@@ -239,6 +246,7 @@ export const CreateInvoiceModal = ({
     try {
       setSubmitting(true);
       const payload = {
+        invoice_number: customInvoiceNumber?.trim() || undefined,
         customer_id: Number(customerId),
         owner_id: Number(ownerId),
         billing_month: billingMonth,
@@ -347,27 +355,25 @@ export const CreateInvoiceModal = ({
               </div>
             </div>
 
-            {/* Auto-Assigned Invoice Number Preview (Read-Only Reference) */}
-            <div className="bg-slate-50 border border-slate-200/90 rounded-xl p-3 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                  Assigned Invoice Number (Reference Only)
-                </span>
-                <span className="text-sm font-bold font-mono text-slate-900 mt-0.5 block">
-                  {loadingNextNumber ? 'Checking next sequence...' : (nextInvoiceNumber || '— (Select Co-Owner above)')}
-                </span>
-                <p className="text-[10px] text-slate-400 mt-0.5">
-                  {selectedOwner
-                    ? `Locked by system: Next sequential invoice for ${selectedOwner.name} ([${selectedOwner.invoice_suffix}])`
-                    : 'Select a Co-Owner to preview the next sequential invoice number'}
+            {/* Invoice Number (Editable for Zoho Migration) */}
+            <div className="bg-slate-50 border border-slate-200/90 rounded-xl p-3">
+              <div className="mb-1.5">
+                <label className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block">
+                  Invoice Number <span className="text-slate-400 font-normal lowercase">(auto-sequenced or custom Zoho number)</span>
+                </label>
+                <p className="text-[10px] text-slate-400">
+                  {loadingNextNumber
+                    ? 'Calculating next sequence...'
+                    : 'Auto-populated with the next sequence. You can freely edit this to match your old Zoho invoice number.'}
                 </p>
               </div>
-              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg shadow-2xs">
-                <Lock className="w-3.5 h-3.5 text-slate-400" />
-                <span className="text-xs font-bold text-slate-700 font-mono">
-                  {nextInvoiceNumber || 'Locked'}
-                </span>
-              </div>
+              <input
+                type="text"
+                value={customInvoiceNumber}
+                onChange={(e) => setCustomInvoiceNumber(e.target.value)}
+                placeholder={nextInvoiceNumber || 'e.g. 301P or Zoho Invoice No'}
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-mono font-bold text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-2xs"
+              />
             </div>
 
             {/* Billing Month, Invoice Date & Due Date */}

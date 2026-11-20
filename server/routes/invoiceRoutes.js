@@ -16,6 +16,7 @@ import {
   getMonthlyPreview,
   getBulkEmailPreview,
   bulkSendInvoiceEmail,
+  updateInvoice,
 } from '../controllers/invoiceController.js';
 
 const router = express.Router();
@@ -31,6 +32,7 @@ router.post('/manual', createManualInvoice);
 router.post('/batch-sign', batchSignInvoices);
 router.post('/bulk-delete', bulkDeleteInvoices);
 router.get('/:id', getInvoiceById);
+router.put('/:id', updateInvoice);
 router.get('/:id/pdf', downloadInvoicePDF);
 router.get('/:id/email-preview', getEmailPreview);
 router.post('/:id/send-email', sendInvoiceEmail);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, FileText, AlertCircle, ShieldCheck, Lock } from 'lucide-react';
+import { X, FileText, AlertCircle, ShieldCheck, Lock, RefreshCw } from 'lucide-react';
 import { invoiceService } from '../../services/api';
 import { Button } from '../../components/Button';
 import { formatINR, getDefaultDueDateForMonth, getPeriodDatesForMonth } from '../../utils/formatters';
@@ -36,6 +36,14 @@ export const GenerateInvoicesModal = ({ isOpen, onClose, onSuccess, customers = 
   const [checkingMonth, setCheckingMonth] = useState(false);
   const [monthlyPreviewList, setMonthlyPreviewList] = useState([]);
   const [loadingPreview, setLoadingPreview] = useState(false);
+  const [progress, setProgress] = useState({
+    current: 0,
+    total: 0,
+    percent: 0,
+    statusText: '',
+    message: '',
+    invoiceNumber: '',
+  });
 
   const toast = useToast();
 
@@ -127,16 +135,38 @@ export const GenerateInvoicesModal = ({ isOpen, onClose, onSuccess, customers = 
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const totalTarget = remainingCount > 0 ? remainingCount : totalInvoicesToGenerate;
     try {
       setSubmitting(true);
-      const res = await invoiceService.generateMonthly({
-        billing_month: billingMonth,
-        invoice_date: invoiceDate,
-        due_date: dueDate,
-        period_from: periodFrom,
-        period_to: periodTo,
-        apply_signature: applySignature,
+      setProgress({
+        current: 0,
+        total: totalTarget,
+        percent: 0,
+        statusText: `0 of ${totalTarget}`,
+        message: `Starting invoice generation: 0 of ${totalTarget}...`,
+        invoiceNumber: '',
       });
+
+      const res = await invoiceService.generateMonthlyStream(
+        {
+          billing_month: billingMonth,
+          invoice_date: invoiceDate,
+          due_date: dueDate,
+          period_from: periodFrom,
+          period_to: periodTo,
+          apply_signature: applySignature,
+        },
+        (prog) => {
+          setProgress({
+            current: prog.current ?? 0,
+            total: prog.total || totalTarget,
+            percent: prog.percent ?? 0,
+            statusText: prog.statusText || `${prog.current ?? 0} of ${prog.total || totalTarget}`,
+            message: prog.message || '',
+            invoiceNumber: prog.invoiceNumber || '',
+          });
+        }
+      );
 
       if (res && res.success) {
         toast.success(res.message || 'Monthly invoices generated successfully');
@@ -144,6 +174,7 @@ export const GenerateInvoicesModal = ({ isOpen, onClose, onSuccess, customers = 
         onClose();
       }
     } catch (err) {
+      console.error('Failed to generate monthly invoices:', err);
       toast.error(err.message || 'Failed to generate monthly invoices');
     } finally {
       setSubmitting(false);
@@ -177,6 +208,45 @@ export const GenerateInvoicesModal = ({ isOpen, onClose, onSuccess, customers = 
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
           {/* Scrollable Body */}
           <div className="overflow-y-auto p-6 space-y-4 text-xs flex-1 min-h-0">
+            {/* Live Generation Progress & Status Bar */}
+            {submitting && (
+              <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-2 border-blue-400 rounded-xl p-4 shadow-sm space-y-2.5 animate-in fade-in">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <RefreshCw className="w-4 h-4 text-blue-600 animate-spin shrink-0" />
+                    <span className="font-bold text-xs text-blue-950">Generating Invoices...</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {progress.invoiceNumber && (
+                      <span className="font-mono text-[10px] bg-blue-100 text-blue-800 font-bold px-1.5 py-0.5 rounded border border-blue-200">
+                        #{progress.invoiceNumber}
+                      </span>
+                    )}
+                    <span className="font-mono font-bold text-xs sm:text-sm text-blue-700 bg-white px-2.5 py-0.5 rounded-md border border-blue-300 shadow-2xs">
+                      {progress.statusText || `${progress.current} of ${progress.total}`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Progress Bar Track & Fill */}
+                <div className="w-full bg-blue-200/70 rounded-full h-3 overflow-hidden p-0.5 shadow-inner">
+                  <div
+                    className="bg-gradient-to-r from-blue-600 to-indigo-600 h-full rounded-full transition-all duration-300 ease-out flex items-center justify-end pr-1 text-[9px] font-bold text-white shadow-sm"
+                    style={{ width: `${Math.min(100, Math.max(progress.percent, 4))}%` }}
+                  >
+                    {progress.percent > 12 ? `${progress.percent}%` : ''}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-slate-600">
+                  <span className="truncate max-w-[260px] sm:max-w-[320px] font-medium text-slate-700">
+                    {progress.message || `Generating: ${progress.statusText || `${progress.current} of ${progress.total}`}`}
+                  </span>
+                  <span className="font-bold text-blue-800 font-mono">{progress.percent}%</span>
+                </div>
+              </div>
+            )}
+
             {/* Pre-generation Summary Box */}
             <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-3">
               <span className="font-bold text-slate-700 uppercase tracking-wider text-[10px] block">
@@ -393,7 +463,9 @@ export const GenerateInvoicesModal = ({ isOpen, onClose, onSuccess, customers = 
               isLoading={submitting}
               disabled={totalInvoicesToGenerate === 0 || isMonthFullyGenerated || checkingMonth}
             >
-              {isMonthFullyGenerated
+              {submitting
+                ? `Generating ${progress.statusText || `${progress.current} of ${progress.total}`}...`
+                : isMonthFullyGenerated
                 ? 'Already Generated'
                 : existingMonthCount > 0
                 ? `Generate Remaining ${remainingCount} Invoices`

@@ -1,3 +1,7 @@
+import path from 'path';
+import fs from 'fs';
+import { ZipArchive } from 'archiver';
+import { config } from '../config/index.js';
 import { all, get, run } from '../database/db.js';
 import { logActivity } from '../utils/logger.js';
 import nodemailer from 'nodemailer';
@@ -185,5 +189,76 @@ export const testSmtpConnection = async (req, res) => {
       message: friendlyMessage,
       error: error.message,
     });
+  }
+};
+
+// GET /api/settings/backup - Generate & stream complete system backup (.zip)
+export const downloadBackup = async (req, res) => {
+  try {
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const fileName = `ys_rialto_backup_${timestamp}.zip`;
+
+    // 1. Checkpoint to flush all WAL pages directly into main database
+    try {
+      await run('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch (checkpointErr) {
+      console.warn('WAL checkpoint notice:', checkpointErr.message);
+    }
+
+    // Set download headers
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+
+    const archive = new ZipArchive({ zlib: { level: 9 } });
+
+    archive.on('error', (err) => {
+      console.error('Archive error during backup generation:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ success: false, message: 'Failed to generate backup archive', error: err.message });
+      }
+    });
+
+    archive.pipe(res);
+
+    // 1. Main Database file only -> storage/db/ys_rialto.db (No WAL, no SHM needed for restore)
+    if (fs.existsSync(config.dbPath)) {
+      archive.file(config.dbPath, { name: 'storage/db/' + path.basename(config.dbPath) });
+    }
+
+    // 2. Invoices directory -> storage/invoices/
+    const invDir = path.join(config.storageDir, 'invoices');
+    if (fs.existsSync(invDir)) {
+      archive.directory(invDir, 'storage/invoices');
+    }
+
+    // 3. Receipts directory -> storage/receipts/
+    const recDir = path.join(config.storageDir, 'receipts');
+    if (fs.existsSync(recDir)) {
+      archive.directory(recDir, 'storage/receipts');
+    }
+
+    await archive.finalize();
+
+    // Log to backup_logs and master_activity_logs
+    try {
+      await run(
+        `INSERT INTO backup_logs (file_name, file_path, file_size_bytes, backup_type, status)
+         VALUES (?, ?, ?, 'manual', 'success')`,
+        [fileName, 'browser_download', archive.pointer() || 0]
+      );
+      await logActivity({
+        module: 'Settings',
+        action: 'BACKUP',
+        entityId: fileName,
+        details: { file_name: fileName, size_bytes: archive.pointer() || 0 },
+      });
+    } catch (logErr) {
+      console.warn('Backup logging note:', logErr.message);
+    }
+  } catch (error) {
+    console.error('Error initiating backup download:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: 'Failed to initiate backup', error: error.message });
+    }
   }
 };

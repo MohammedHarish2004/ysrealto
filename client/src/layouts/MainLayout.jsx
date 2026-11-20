@@ -15,8 +15,13 @@ import {
   RefreshCw,
   Database,
   ShieldCheck,
+  KeyRound,
+  LogOut,
 } from 'lucide-react';
 import { healthService } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { ChangePasswordModal } from '../components/ChangePasswordModal';
 
 const navigationItems = [
   {
@@ -84,6 +89,9 @@ const navigationItems = [
 export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [dbStatus, setDbStatus] = useState('checking');
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
+  const { user, logout } = useAuth();
+  const toast = useToast();
   const location = useLocation();
 
   // Check backend & SQLite connection health
@@ -222,7 +230,10 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
           <div className="flex items-center gap-3">
             {onRefresh && (
               <button
-                onClick={onRefresh}
+                onClick={() => {
+                  onRefresh?.();
+                  toast.success('Page data refreshed');
+                }}
                 disabled={isRefreshing}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition disabled:opacity-50"
                 title="Refresh page data"
@@ -232,14 +243,42 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
               </button>
             )}
 
-            {/* Admin Badge */}
+            {/* Admin Controls */}
             <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
-              <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shadow-xs">
-                AD
-              </div>
-              <div className="hidden sm:block text-left">
-                <p className="text-xs font-semibold text-slate-900 leading-tight">Admin</p>
-                <p className="text-[10px] text-slate-500">Y's rialto</p>
+              <button
+                type="button"
+                onClick={() => setIsChangePasswordOpen(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 hover:text-blue-700 rounded-lg transition"
+                title="Change Admin Password"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-slate-600" />
+                <span className="hidden md:inline">Change Password</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('Are you sure you want to log out of the administration system?')) {
+                    logout();
+                  }
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200/80 rounded-lg transition"
+                title="Log Out"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Logout</span>
+              </button>
+
+              <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+                <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shadow-xs uppercase">
+                  {user?.username ? user.username.slice(0, 2) : 'AD'}
+                </div>
+                <div className="hidden sm:block text-left">
+                  <p className="text-xs font-semibold text-slate-900 leading-tight">
+                    {user?.username || 'Admin'}
+                  </p>
+                  <p className="text-[10px] text-slate-500">Y's Rialto Admin</p>
+                </div>
               </div>
             </div>
           </div>
@@ -250,6 +289,12 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
           {children}
         </main>
       </div>
+
+      {/* Change Password Modal */}
+      <ChangePasswordModal
+        isOpen={isChangePasswordOpen}
+        onClose={() => setIsChangePasswordOpen(false)}
+      />
     </div>
   );
 };

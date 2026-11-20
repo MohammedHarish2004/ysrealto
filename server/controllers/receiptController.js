@@ -212,19 +212,26 @@ export const syncInvoicePaymentState = async (invoiceId) => {
     accumulatedCash += appliedToInvoice;
   }
 
-  // Update invoice paid amount and status
-  const totalSettled = accumulatedCash + invoiceTds;
-  let newStatus = 'pending';
-  if (totalSettled >= invoice.total_amount_paise && accumulatedCash > 0) {
-    newStatus = 'paid';
-  } else if (accumulatedCash > 0) {
-    newStatus = 'partially_paid';
-  }
-
-  const newOutstanding = Math.max(
-    0,
-    invoice.total_amount_paise - (newStatus === 'paid' ? invoice.total_amount_paise : totalSettled)
+  // Get total TDS recorded against this invoice from tds_records
+  const tdsRecordedRow = await get(
+    'SELECT COALESCE(SUM(applied_amount_paise), 0) as total_tds FROM tds_records WHERE invoice_id = ?',
+    [invoiceId]
   );
+  const totalTdsRecorded = tdsRecordedRow?.total_tds || 0;
+  const newTdsOutstanding = Math.max(0, invoiceTds - totalTdsRecorded);
+  const newRentOutstanding = Math.max(0, netDueTotal - accumulatedCash);
+
+  const isRentPaid = accumulatedCash >= netDueTotal && netDueTotal > 0;
+  const isTdsPaid = totalTdsRecorded >= invoiceTds && invoiceTds > 0;
+
+  let newStatus = 'pending';
+  if (isRentPaid && isTdsPaid) {
+    newStatus = 'paid';
+  } else if (accumulatedCash > 0 || totalTdsRecorded > 0 || (invoice.tds_refunded_paise || 0) > 0) {
+    newStatus = 'partial';
+  } else if (invoice.due_date && invoice.due_date < new Date().toISOString().split('T')[0]) {
+    newStatus = 'overdue';
+  }
 
   await run(
     `UPDATE invoices SET 
@@ -237,43 +244,22 @@ export const syncInvoicePaymentState = async (invoiceId) => {
     WHERE id = ?`,
     [
       accumulatedCash,
-      newOutstanding,
+      newRentOutstanding,
       newStatus,
       invoiceTds,
-      invoiceTds,
+      newTdsOutstanding,
       invoiceId,
     ]
   );
 
-  // Link or auto-create TDS record tied to this invoice
+  // If a TDS record has been explicitly recorded for this invoice, keep receipt_id in sync
   const latestReceipt = linkedReceipts[linkedReceipts.length - 1];
-  if (invoiceTds > 0) {
-    const existingTds = await get('SELECT * FROM tds_records WHERE invoice_id = ?', [invoiceId]);
-    if (!existingTds) {
-      const tdsNumber = await generateNextTdsNumber();
-      await run(
-        `INSERT INTO tds_records (
-          receipt_id, invoice_id, customer_id, owner_id, tds_number, certificate_number, tds_amount_paise, outstanding_amount_paise, status
-        ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'pending')`,
-        [latestReceipt ? latestReceipt.id : null, invoiceId, invoice.customer_id, invoice.owner_id, tdsNumber, invoiceTds, invoiceTds]
-      );
-    } else {
-      await run(
-        `UPDATE tds_records SET 
-          receipt_id = ?, 
-          tds_amount_paise = ?, 
-          outstanding_amount_paise = CASE WHEN status = 'certificate_received' THEN 0 ELSE ? END,
-          updated_at = CURRENT_TIMESTAMP 
-        WHERE invoice_id = ?`,
-        [latestReceipt ? latestReceipt.id : null, invoiceTds, invoiceTds, invoiceId]
-      );
-    }
-  } else {
-    if (latestReceipt) {
-      await run('UPDATE tds_records SET receipt_id = ? WHERE invoice_id = ?', [latestReceipt.id, invoiceId]);
-    } else {
-      await run('UPDATE tds_records SET receipt_id = NULL WHERE invoice_id = ?', [invoiceId]);
-    }
+  const existingTds = await get('SELECT * FROM tds_records WHERE invoice_id = ?', [invoiceId]);
+  if (existingTds) {
+    await run(
+      'UPDATE tds_records SET receipt_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      [latestReceipt ? latestReceipt.id : null, existingTds.id]
+    );
   }
 };
 
@@ -282,7 +268,7 @@ export const syncInvoicePaymentState = async (invoiceId) => {
  */
 export const getAll = async (req, res) => {
   try {
-    const { customer_id, owner_id, invoice_id, date_from, date_to, search } = req.query;
+    const { customer_id, owner_id, invoice_id, date_from, date_to, search, page, limit } = req.query;
 
     let query = `
       SELECT 
@@ -297,6 +283,8 @@ export const getAll = async (req, res) => {
         i.invoice_number,
         i.billing_month,
         i.total_amount_paise as invoice_total_paise,
+        i.outstanding_amount_paise as invoice_outstanding_paise,
+        i.paid_amount_paise as invoice_paid_paise,
         t.id as tds_record_id,
         t.tds_number,
         t.certificate_number,
@@ -355,9 +343,25 @@ export const getAll = async (req, res) => {
     const stats = await get(statsQuery);
     const activeCreditsRow = await get('SELECT COALESCE(SUM(balance_amount_paise), 0) as active_credits_paise FROM bank_credits WHERE balance_amount_paise > 0');
 
+    // Calculate pagination
+    const total = receipts.length;
+    const isAll = String(limit).toLowerCase() === 'all' || (!page && !limit);
+    const limitNum = isAll ? total : Math.max(1, parseInt(limit, 10) || 25);
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const totalPages = isAll || total === 0 ? 1 : Math.ceil(total / limitNum);
+
+    const startIndex = (pageNum - 1) * limitNum;
+    const pagedReceipts = isAll ? receipts : receipts.slice(startIndex, startIndex + limitNum);
+
     res.json({
       success: true,
-      data: receipts,
+      data: pagedReceipts,
+      pagination: {
+        total,
+        page: isAll ? 1 : pageNum,
+        limit: limitNum,
+        totalPages,
+      },
       stats: {
         totalReceipts: stats?.total_receipts || 0,
         totalSettlementPaise: stats?.total_settlement_paise || 0,
@@ -540,8 +544,16 @@ export const create = async (req, res) => {
       finalPaymentMode = `${cleanBase || 'Bank Transfer'} + Credit`;
     }
 
-    // 1. Generate sequential receipt number (CR-001H for credit, 301H for bank)
-    const receiptNumber = await generateNextReceiptNumber(resolvedOwnerId, isPureCredit);
+    // 1. Generate sequential receipt number (CR-001H for credit, 301H for bank) or use custom number
+    let receiptNumber = await generateNextReceiptNumber(resolvedOwnerId, isPureCredit);
+    if (req.body.receipt_number && req.body.receipt_number.trim()) {
+      const customRec = req.body.receipt_number.trim();
+      const dup = await get('SELECT id FROM payments_receipts WHERE receipt_number = ?', [customRec]);
+      if (dup) {
+        return res.status(400).json({ success: false, message: `Receipt number "${customRec}" already exists` });
+      }
+      receiptNumber = customRec;
+    }
 
     const effectiveTotal = freshBankReceived + appliedCredit;
 
@@ -587,25 +599,12 @@ export const create = async (req, res) => {
     // 2. Synchronize invoice and TDS records if linked
     let tdsRecord = null;
     if (invoice_id) {
+      // If a TDS record was already recorded by the user, link this receipt to it
       const existingTds = await get('SELECT * FROM tds_records WHERE invoice_id = ?', [invoice_id]);
       if (existingTds) {
         tdsRecord = existingTds;
-      } else {
-        const invoiceTds = linkedInvoice.tds_amount_paise || Math.round((linkedInvoice.total_amount_paise || 0) * tdsRateFraction);
-        if (invoiceTds > 0) {
-          const tdsNumber = await generateNextTdsNumber();
-          const tdsRes = await run(
-            `INSERT INTO tds_records (
-              receipt_id, invoice_id, customer_id, owner_id, tds_number, certificate_number, tds_amount_paise, outstanding_amount_paise, status
-            ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'pending')`,
-            [receiptId, invoice_id, customer_id, resolvedOwnerId, tdsNumber, invoiceTds, invoiceTds]
-          );
-          tdsRecord = {
-            id: tdsRes.lastID,
-            tds_number: tdsNumber,
-            status: 'pending',
-            outstanding_amount_paise: invoiceTds,
-          };
+        if (!existingTds.receipt_id) {
+          await run('UPDATE tds_records SET receipt_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [receiptId, existingTds.id]);
         }
       }
 
@@ -1025,6 +1024,7 @@ export const updateReceipt = async (req, res) => {
       reference_number,
       description,
       amount_received_paise,
+      credit_applied_paise,
     } = req.body;
 
     const receipt = await get('SELECT * FROM payments_receipts WHERE id = ?', [id]);
@@ -1037,6 +1037,16 @@ export const updateReceipt = async (req, res) => {
       String(receipt.receipt_number || '').startsWith('CR-') ||
       (receipt.amount_received_paise === 0 && receipt.credit_applied_paise > 0);
 
+    let newReceiptNumber = receipt.receipt_number;
+    if (req.body.receipt_number && req.body.receipt_number.trim() && req.body.receipt_number.trim() !== receipt.receipt_number) {
+      const cleanNum = req.body.receipt_number.trim();
+      const dup = await get('SELECT id FROM payments_receipts WHERE receipt_number = ? AND id != ?', [cleanNum, id]);
+      if (dup) {
+        return res.status(400).json({ success: false, message: `Receipt number "${cleanNum}" already exists` });
+      }
+      newReceiptNumber = cleanNum;
+    }
+
     const newPaymentDate = payment_date || receipt.payment_date;
     const newPaymentMode = isCredit ? 'Credit' : (payment_mode || receipt.payment_mode || 'Bank Transfer');
     const newRefNumber = reference_number !== undefined ? (reference_number?.trim() || null) : receipt.reference_number;
@@ -1045,25 +1055,100 @@ export const updateReceipt = async (req, res) => {
     let newAmountReceived = receipt.amount_received_paise;
     if (!isCredit && amount_received_paise !== undefined) {
       newAmountReceived = Math.max(0, parseInt(amount_received_paise, 10) || 0);
+    } else if (isCredit) {
+      newAmountReceived = 0;
     }
-    const newTotalSettlement = newAmountReceived + (receipt.credit_applied_paise || 0);
+
+    const oldCreditApplied = receipt.credit_applied_paise || 0;
+    let newCreditApplied = oldCreditApplied;
+    if (credit_applied_paise !== undefined) {
+      newCreditApplied = Math.max(0, parseInt(credit_applied_paise, 10) || 0);
+    }
+
+    // If credit applied was reduced, return the balance to customer's available bank_credits
+    if (newCreditApplied < oldCreditApplied) {
+      const restoreDiff = oldCreditApplied - newCreditApplied;
+      const usedCredits = await all(
+        'SELECT * FROM bank_credits WHERE customer_id = ? AND owner_id = ? AND used_amount_paise > 0 ORDER BY id DESC',
+        [receipt.customer_id, receipt.owner_id]
+      );
+      let remRestore = restoreDiff;
+      for (const cr of usedCredits) {
+        if (remRestore <= 0) break;
+        const restore = Math.min(cr.used_amount_paise, remRestore);
+        await run(
+          'UPDATE bank_credits SET used_amount_paise = used_amount_paise - ?, balance_amount_paise = balance_amount_paise + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+          [restore, restore, cr.id]
+        );
+        remRestore -= restore;
+      }
+      if (remRestore > 0) {
+        await run(
+          `INSERT INTO bank_credits (
+            customer_id, owner_id, receipt_id, credit_amount_paise, used_amount_paise, balance_amount_paise, source_type, notes
+          ) VALUES (?, ?, ?, ?, 0, ?, 'credit_adjustment', ?)`,
+          [
+            receipt.customer_id,
+            receipt.owner_id,
+            receipt.id,
+            remRestore,
+            remRestore,
+            `Credit balance returned from editing Receipt #${receipt.receipt_number}`,
+          ]
+        );
+      }
+    } else if (newCreditApplied > oldCreditApplied) {
+      // If credit applied was increased, deduct difference from customer's available bank_credits
+      const additionalCredit = newCreditApplied - oldCreditApplied;
+      const availRow = await get(
+        'SELECT COALESCE(SUM(balance_amount_paise), 0) as total FROM bank_credits WHERE customer_id = ? AND owner_id = ? AND balance_amount_paise > 0',
+        [receipt.customer_id, receipt.owner_id]
+      );
+      const avail = availRow?.total || 0;
+      if (avail < additionalCredit) {
+        return res.status(400).json({
+          success: false,
+          message: `Insufficient customer credit balance. Available: ₹${(avail / 100).toFixed(2)}, Requested additional: ₹${(additionalCredit / 100).toFixed(2)}`,
+        });
+      }
+      const availCredits = await all(
+        'SELECT * FROM bank_credits WHERE customer_id = ? AND owner_id = ? AND balance_amount_paise > 0 ORDER BY id ASC',
+        [receipt.customer_id, receipt.owner_id]
+      );
+      let remUse = additionalCredit;
+      for (const cr of availCredits) {
+        if (remUse <= 0) break;
+        const use = Math.min(cr.balance_amount_paise, remUse);
+        await run(
+          'UPDATE bank_credits SET used_amount_paise = used_amount_paise + ?, balance_amount_paise = balance_amount_paise - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+          [use, use, cr.id]
+        );
+        remUse -= use;
+      }
+    }
+
+    const newTotalSettlement = newAmountReceived + newCreditApplied;
 
     await run(
       `UPDATE payments_receipts SET 
+        receipt_number = ?,
         payment_date = ?,
         payment_mode = ?,
         reference_number = ?,
         description = ?,
         amount_received_paise = ?,
+        credit_applied_paise = ?,
         total_settlement_paise = ?,
         updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
       [
+        newReceiptNumber,
         newPaymentDate,
         newPaymentMode,
         newRefNumber,
         newDescription,
         newAmountReceived,
+        newCreditApplied,
         newTotalSettlement,
         id,
       ]
@@ -1231,22 +1316,12 @@ export const linkInvoice = async (req, res) => {
         id,
       ]);
 
-      // Ensure TDS record exists for linked invoice
+      // If a TDS record exists for this invoice, keep receipt_id linked
       const existingTds = await get('SELECT * FROM tds_records WHERE invoice_id = ?', [invoice_id]);
-      if (!existingTds) {
-        if (invoiceTds > 0) {
-          const nextTdsNum = await generateNextTdsNumber();
-          await run(
-            `INSERT INTO tds_records (
-              receipt_id, invoice_id, customer_id, owner_id, tds_number, certificate_number, tds_amount_paise, outstanding_amount_paise, status
-            ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'pending')`,
-            [id, invoice_id, linkedInvoice.customer_id, linkedInvoice.owner_id, nextTdsNum, invoiceTds, invoiceTds]
-          );
-        }
-      } else {
-        await run('UPDATE tds_records SET receipt_id = ?, updated_at = CURRENT_TIMESTAMP WHERE invoice_id = ?', [
+      if (existingTds) {
+        await run('UPDATE tds_records SET receipt_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [
           id,
-          invoice_id,
+          existingTds.id,
         ]);
       }
 
@@ -1314,7 +1389,7 @@ export const linkInvoice = async (req, res) => {
  */
 export const getAllCredits = async (req, res) => {
   try {
-    const { customer_id, owner_id } = req.query;
+    const { customer_id, owner_id, page, limit } = req.query;
     let sql = `
       SELECT bc.*, c.company_name as customer_name, o.name as owner_name, o.invoice_suffix as owner_suffix, pr.receipt_number
       FROM bank_credits bc
@@ -1334,7 +1409,26 @@ export const getAllCredits = async (req, res) => {
     }
     sql += ' ORDER BY bc.id DESC';
     const credits = await all(sql, params);
-    res.json({ success: true, data: credits });
+
+    const total = credits.length;
+    const isAll = String(limit).toLowerCase() === 'all' || (!page && !limit);
+    const limitNum = isAll ? total : Math.max(1, parseInt(limit, 10) || 25);
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const totalPages = isAll || total === 0 ? 1 : Math.ceil(total / limitNum);
+
+    const startIndex = (pageNum - 1) * limitNum;
+    const pagedCredits = isAll ? credits : credits.slice(startIndex, startIndex + limitNum);
+
+    res.json({
+      success: true,
+      data: pagedCredits,
+      pagination: {
+        total,
+        page: isAll ? 1 : pageNum,
+        limit: limitNum,
+        totalPages,
+      },
+    });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }

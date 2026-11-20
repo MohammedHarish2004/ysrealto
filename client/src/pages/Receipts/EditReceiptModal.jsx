@@ -8,11 +8,13 @@ import { Building2, User, RefreshCw, FileText } from 'lucide-react';
 
 export const EditReceiptModal = ({ isOpen, onClose, receipt, onSuccess }) => {
   const [submitting, setSubmitting] = useState(false);
+  const [receiptNumber, setReceiptNumber] = useState('');
   const [paymentDate, setPaymentDate] = useState('');
   const [paymentMode, setPaymentMode] = useState('Bank Transfer');
   const [referenceNumber, setReferenceNumber] = useState('');
   const [description, setDescription] = useState('');
   const [amountReceived, setAmountReceived] = useState('');
+  const [creditApplied, setCreditApplied] = useState('');
 
   const toast = useToast();
 
@@ -23,13 +25,15 @@ export const EditReceiptModal = ({ isOpen, onClose, receipt, onSuccess }) => {
 
   useEffect(() => {
     if (receipt) {
+      setReceiptNumber(receipt.receipt_number || '');
       setPaymentDate(receipt.payment_date || new Date().toISOString().split('T')[0]);
       setPaymentMode(receipt.payment_mode || 'Bank Transfer');
       setReferenceNumber(receipt.reference_number || '');
       setDescription(receipt.description || '');
       setAmountReceived(String(paiseToRupees(receipt.amount_received_paise || 0)));
+      setCreditApplied(String(paiseToRupees(receipt.credit_applied_paise || (isCredit ? receipt.total_settlement_paise : 0) || 0)));
     }
-  }, [receipt]);
+  }, [receipt, isCredit]);
 
   if (!receipt) return null;
 
@@ -50,14 +54,26 @@ export const EditReceiptModal = ({ isOpen, onClose, receipt, onSuccess }) => {
       cashPaise = rupeesToPaise(parsedAmount);
     }
 
+    let creditPaise = receipt.credit_applied_paise || 0;
+    if (isCredit || (receipt.credit_applied_paise || 0) > 0) {
+      const parsedCredit = parseFloat(creditApplied);
+      if (isNaN(parsedCredit) || parsedCredit < 0) {
+        toast.error('Please enter a valid credit amount');
+        return;
+      }
+      creditPaise = rupeesToPaise(parsedCredit);
+    }
+
     try {
       setSubmitting(true);
       const payload = {
+        receipt_number: receiptNumber.trim() || undefined,
         payment_date: paymentDate,
         payment_mode: isCredit ? 'Credit' : paymentMode,
         reference_number: referenceNumber.trim() || null,
         description: description.trim() || null,
         amount_received_paise: cashPaise,
+        credit_applied_paise: creditPaise,
       };
 
       const res = await receiptService.update(receipt.id, payload);
@@ -99,29 +115,48 @@ export const EditReceiptModal = ({ isOpen, onClose, receipt, onSuccess }) => {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 pt-1 border-t border-slate-200">
+          <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-700 pt-1 border-t border-slate-200">
             <div>
-              <span className="text-slate-400 block flex items-center gap-1">
-                <Building2 className="w-3 h-3" /> Tenant
-              </span>
-              <span className="font-semibold text-slate-800">{receipt.customer_name}</span>
+              <span className="text-slate-500 block">Tenant:</span>
+              <span className="font-semibold text-slate-900 truncate block">{receipt.customer_name}</span>
             </div>
             <div>
-              <span className="text-slate-400 block flex items-center gap-1">
-                <User className="w-3 h-3" /> Co-Owner
-              </span>
-              <span className="font-semibold text-slate-800">
+              <span className="text-slate-500 block">Co-Owner:</span>
+              <span className="font-semibold text-slate-900 block">
                 {receipt.owner_name} [{receipt.owner_suffix}]
               </span>
             </div>
-          </div>
-
-          {receipt.invoice_number && (
-            <div className="text-[11px] text-blue-700 bg-blue-50 border border-blue-100 rounded p-1.5 flex items-center gap-1.5 font-medium">
-              <FileText className="w-3.5 h-3.5" />
-              <span>Linked to Invoice #{receipt.invoice_number}</span>
+            <div>
+              <span className="text-slate-500 block">Linked Invoice:</span>
+              <span className="font-mono font-semibold text-blue-700 block">
+                {receipt.invoice_number || 'Direct / None'}
+              </span>
             </div>
-          )}
+            <div>
+              <span className="text-slate-500 block">Current Outstanding:</span>
+              <span className="font-bold text-amber-900 block">
+                {formatINR(receipt.invoice_outstanding_paise !== undefined ? receipt.invoice_outstanding_paise : (receipt.outstanding_amount_paise || 0))}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Receipt Number (Editable for Zoho Migration) */}
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+            Receipt Number <span className="text-red-500">*</span>
+          </label>
+          <input
+            type="text"
+            value={receiptNumber}
+            onChange={(e) => setReceiptNumber(e.target.value)}
+            placeholder="e.g. 301H or CR-001H"
+            required
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono font-bold text-blue-700 focus:outline-none focus:ring-1 focus:ring-blue-600 bg-white"
+          />
+          <p className="text-[10px] text-slate-400 mt-0.5">
+            Editable to match your Zoho receipt number. Duplicates are strictly blocked.
+          </p>
         </div>
 
         {/* Payment Date */}
@@ -185,12 +220,34 @@ export const EditReceiptModal = ({ isOpen, onClose, receipt, onSuccess }) => {
               </p>
             )}
           </div>
-        ) : (
-          <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-700 text-[11px]">
-            <span className="text-slate-500 block">Credit Amount Settled:</span>
-            <span className="font-bold text-purple-900 text-sm">
-              {formatINR(receipt.credit_applied_paise || receipt.total_settlement_paise)}
-            </span>
+        ) : null}
+
+        {/* Credit Amount Settled (₹) */}
+        {(isCredit || (receipt.credit_applied_paise || 0) > 0) && (
+          <div className="bg-purple-50/70 border border-purple-200 rounded-lg p-3 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="block text-[11px] font-semibold text-purple-950">
+                Credit Amount Settled (₹) <span className="text-red-500">*</span>
+              </label>
+              <span className="text-[10px] text-purple-700 bg-purple-100 border border-purple-200 px-2 py-0.5 rounded font-medium">
+                Customer Bank Credit
+              </span>
+            </div>
+            <div className="relative">
+              <span className="absolute left-3 top-2 text-purple-600 font-bold text-sm">₹</span>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={creditApplied}
+                onChange={(e) => setCreditApplied(e.target.value)}
+                required
+                className="w-full pl-7 pr-3 py-2 border border-purple-300 rounded-lg text-xs font-bold text-purple-950 focus:outline-none focus:ring-1 focus:ring-purple-600 bg-white"
+              />
+            </div>
+            <p className="text-[10px] text-purple-700">
+              If you reduce this amount, the remaining balance will automatically go back to the customer's available credit balance for this owner.
+            </p>
           </div>
         )}
 
