@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Settings as SettingsIcon,
   ShieldCheck,
@@ -22,12 +22,17 @@ import {
   HardDrive,
   Database,
   Receipt,
+  Palette,
+  Bold,
+  Italic,
+  Underline,
 } from 'lucide-react';
 import { settingsService } from '../../services/api';
 import { Card, CardHeader, CardBody } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { useToast } from '../../context/ToastContext';
+import { parseColorTagsToHtml, insertTagInTextarea } from '../../utils/emailFormatter';
 
 export const SettingsPage = () => {
   const [activeTab, setActiveTab] = useState('signature'); // 'signature' | 'email' | 'invoicing'
@@ -39,6 +44,22 @@ export const SettingsPage = () => {
   const [testRecipient, setTestRecipient] = useState('');
   const [testingSmtp, setTestingSmtp] = useState(false);
   const [testResult, setTestResult] = useState(null);
+
+  // Email template editor & preview
+  const [emailBodyTab, setEmailBodyTab] = useState('edit'); // 'edit' | 'preview'
+  const [customColor, setCustomColor] = useState('#dc2626');
+  const emailTextareaRef = useRef(null);
+
+  const handleApplyColor = (openTag, closeTag, placeholder = 'Text') => {
+    insertTagInTextarea(
+      emailTextareaRef.current,
+      settings.email_body_template || '',
+      (val) => handleChange('email_body_template', val),
+      openTag,
+      closeTag,
+      placeholder
+    );
+  };
 
   const [settings, setSettings] = useState({
     dsc_signer_name: 'MOHAMMED MAAZIN YASER',
@@ -679,23 +700,167 @@ Whats App No (UAE Contact No) : +97150 4000674`,
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block font-semibold text-slate-700">
-                        Default Email Body Template (NRI TDS & Bank Notice)
-                      </label>
-                      <span className="text-[10px] text-slate-400">Tags: {'{month}'}, {'{invoice_number}'}, {'{customer_name}'}</span>
+                    <div className="flex items-center justify-between mb-2">
+                      <div>
+                        <label className="block font-semibold text-slate-700">
+                          Default Email Body Template (NRI TDS & Bank Notice)
+                        </label>
+                        <span className="text-[11px] text-slate-500">
+                          Select text and click any color to style it. All colors render directly in tenant inboxes.
+                        </span>
+                      </div>
+                      <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setEmailBodyTab('edit')}
+                          className={`px-3 py-1 rounded-md font-medium transition-colors ${emailBodyTab === 'edit' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+                        >
+                          ✏️
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEmailBodyTab('preview')}
+                          className={`px-3 py-1 rounded-md font-medium transition-colors ${emailBodyTab === 'preview' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+                        >
+                          👁️
+                        </button>
+                      </div>
                     </div>
-                    <textarea
-                      value={settings.email_body_template}
-                      onChange={(e) => handleChange('email_body_template', e.target.value)}
-                      rows={14}
-                      className="w-full p-3 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-sans leading-relaxed text-slate-800"
-                    />
+
+                    {emailBodyTab === 'edit' ? (
+                      <div>
+                        {/* Formatting & Color Palette Toolbar */}
+                        <div className="flex flex-wrap items-center gap-1.5 p-2 bg-slate-100/80 border border-slate-200 border-b-0 rounded-t-lg">
+                          <span className="text-[11px] font-semibold text-slate-600 mr-1 flex items-center gap-1">
+                            <Palette className="w-3.5 h-3.5 text-slate-500" /> Colors:
+                          </span>
+
+                          {/* Quick Color Buttons */}
+                          <button
+                            type="button"
+                            title="Format in Red"
+                            onClick={() => handleApplyColor('[red]', '[/red]', 'Important Notice')}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-red-700 bg-red-100 hover:bg-red-200 border border-red-300 rounded shadow-2xs transition-colors"
+                          >
+                            <span className="w-2.5 h-2.5 rounded-full bg-red-600 inline-block"></span> Red
+                          </button>
+
+                          <button
+                            type="button"
+                            title="Format in Blue"
+                            onClick={() => handleApplyColor('[blue]', '[/blue]', 'Information')}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-blue-700 bg-blue-100 hover:bg-blue-200 border border-blue-300 rounded shadow-2xs transition-colors"
+                          >
+                            <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span> Blue
+                          </button>
+
+                          <button
+                            type="button"
+                            title="Format in Green"
+                            onClick={() => handleApplyColor('[green]', '[/green]', 'Approved / Paid')}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded shadow-2xs transition-colors"
+                          >
+                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span> Green
+                          </button>
+
+                          <button
+                            type="button"
+                            title="Format in Orange"
+                            onClick={() => handleApplyColor('[orange]', '[/orange]', 'Pending Due')}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded shadow-2xs transition-colors"
+                          >
+                            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span> Orange
+                          </button>
+
+                          <button
+                            type="button"
+                            title="Format in Purple"
+                            onClick={() => handleApplyColor('[purple]', '[/purple]', 'Special Note')}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-purple-700 bg-purple-100 hover:bg-purple-200 border border-purple-300 rounded shadow-2xs transition-colors"
+                          >
+                            <span className="w-2.5 h-2.5 rounded-full bg-purple-600 inline-block"></span> Purple
+                          </button>
+
+                          {/* Custom Color Picker */}
+                          <div className="inline-flex items-center gap-1 pl-1 ml-1 border-l border-slate-300">
+                            <input
+                              type="color"
+                              value={customColor}
+                              onChange={(e) => setCustomColor(e.target.value)}
+                              className="w-5 h-5 rounded cursor-pointer border border-slate-300 p-0"
+                              title="Pick custom color"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleApplyColor(`[color=${customColor}]`, '[/color]', 'Custom Colored Text')}
+                              className="px-2 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded shadow-2xs transition-colors"
+                            >
+                              Apply Custom
+                            </button>
+                          </div>
+
+                          {/* Style Modifiers */}
+                          <div className="inline-flex items-center gap-1 pl-1 ml-1 border-l border-slate-300">
+                            <button
+                              type="button"
+                              title="Bold"
+                              onClick={() => handleApplyColor('[b]', '[/b]', 'Bold text')}
+                              className="p-1 text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded shadow-2xs"
+                            >
+                              <Bold className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Italic"
+                              onClick={() => handleApplyColor('[i]', '[/i]', 'Italic text')}
+                              className="p-1 text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded shadow-2xs"
+                            >
+                              <Italic className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Underline"
+                              onClick={() => handleApplyColor('[u]', '[/u]', 'Underlined text')}
+                              className="p-1 text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded shadow-2xs"
+                            >
+                              <Underline className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <textarea
+                          ref={emailTextareaRef}
+                          value={settings.email_body_template}
+                          onChange={(e) => handleChange('email_body_template', e.target.value)}
+                          rows={14}
+                          className="w-full p-3 text-xs border border-slate-200 rounded-b-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-sans leading-relaxed text-slate-800"
+                        />
+                      </div>
+                    ) : (
+                      /* Live Rendered Email Preview in Settings */
+                      <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50/50">
+                        <div className="p-3 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600">
+                          <div>
+                            <span className="font-semibold text-slate-800">Subject: </span>
+                            {(settings.email_subject_template || "Rental Invoice for {month} from Y's Rialto").replace(/{month}/g, 'November 2026')}
+                          </div>
+                          <span className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-medium">
+                            Live Preview
+                          </span>
+                        </div>
+                        <div
+                          className="p-5 bg-white min-h-[300px] max-h-[450px] overflow-y-auto text-xs leading-relaxed"
+                          dangerouslySetInnerHTML={{
+                            __html: parseColorTagsToHtml(settings.email_body_template || '', { previewVariables: true }),
+                          }}
+                        />
+                      </div>
+                    )}
                   </div>
 
                   <div className="p-3 bg-blue-50/60 rounded-lg border border-blue-200/80 text-[11px] text-blue-900 leading-relaxed">
-                    <span className="font-semibold block mb-0.5">Template Variables</span>
-                    You can freely customize this message anytime. Before every invoice email is sent, a full interactive preview will be shown to you with these defaults pre-filled.
+                    <span className="font-semibold block mb-0.5">Custom Formatting Guide</span>
+                    Highlight any text in the editor and click <span className="font-bold text-red-600">[Red]</span>, <span className="font-bold text-blue-600">[Blue]</span>, <span className="font-bold text-emerald-600">[Green]</span>, or use the color picker to format text in any color. Tags like <code className="bg-white/80 px-1 py-0.5 rounded border border-blue-200 font-mono">[red]Kind Reminder:...[/red]</code> or <code className="bg-white/80 px-1 py-0.5 rounded border border-blue-200 font-mono">[color=#ff0000]...[/color]</code> will display beautifully in your recipients' inboxes.
                   </div>
                 </CardBody>
               </Card>

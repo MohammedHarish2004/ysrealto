@@ -6,7 +6,9 @@ import { generateNextTdsNumber, syncInvoicePaymentState } from './receiptControl
  */
 export const getAll = async (req, res) => {
   try {
-    const { status, customer_id, owner_id, search, page, limit } = req.query;
+    const { status, customer_id, owner_id, search, date_from, date_to, from_date, to_date, page, limit } = req.query;
+    const effectiveFrom = date_from || from_date;
+    const effectiveTo = date_to || to_date;
 
     let query = `
       SELECT 
@@ -49,6 +51,14 @@ export const getAll = async (req, res) => {
     if (owner_id) {
       query += ` AND t.owner_id = ?`;
       params.push(owner_id);
+    }
+    if (effectiveFrom) {
+      query += ` AND COALESCE(t.tds_date, pr.payment_date, t.created_at) >= ?`;
+      params.push(effectiveFrom);
+    }
+    if (effectiveTo) {
+      query += ` AND COALESCE(t.tds_date, pr.payment_date, t.created_at) <= ?`;
+      params.push(effectiveTo);
     }
     if (search && search.trim()) {
       const term = `%${search.trim()}%`;

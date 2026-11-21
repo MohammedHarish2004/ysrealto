@@ -48,6 +48,42 @@ export const createTransporter = async () => {
 };
 
 /**
+ * Convert plain text email body to clean HTML with custom text colors & formatting
+ * Supports: [red]...[/red], [blue]...[/blue], [green]...[/green], [orange]...[/orange],
+ *           [purple]...[/purple], [color=#hex or name]...[/color], [b]...[/b], [u]...[/u], [i]...[/i]
+ * Also auto-detects "Kind Reminder" as red if no explicit color tags are provided.
+ */
+export const formatEmailBodyToHtml = (text) => {
+  if (!text) return '';
+
+  let processed = text
+    .replace(/\[red\](.*?)\[\/red\]/gis, '<span style="color: #dc2626; font-weight: bold;">$1</span>')
+    .replace(/\[blue\](.*?)\[\/blue\]/gis, '<span style="color: #2563eb; font-weight: bold;">$1</span>')
+    .replace(/\[green\](.*?)\[\/green\]/gis, '<span style="color: #16a34a; font-weight: bold;">$1</span>')
+    .replace(/\[orange\](.*?)\[\/orange\]/gis, '<span style="color: #ea580c; font-weight: bold;">$1</span>')
+    .replace(/\[purple\](.*?)\[\/purple\]/gis, '<span style="color: #9333ea; font-weight: bold;">$1</span>')
+    .replace(/\[color=([^\]]+)\](.*?)\[\/color\]/gis, '<span style="color: $1;">$2</span>')
+    .replace(/\[b\](.*?)\[\/b\]/gis, '<strong style="font-weight: bold;">$1</strong>')
+    .replace(/\[u\](.*?)\[\/u\]/gis, '<span style="text-decoration: underline;">$1</span>')
+    .replace(/\[i\](.*?)\[\/i\]/gis, '<em style="font-style: italic;">$1</em>');
+
+  const paragraphs = processed.split(/\r?\n\s*\r?\n/);
+  return paragraphs
+    .map((para) => {
+      const cleanPara = para.trim().replace(/\r?\n/g, '<br/>');
+      if (!cleanPara) return '';
+
+      // If the paragraph contains "Kind Reminder" and doesn't already have explicit color tags
+      if (/kind\s+reminder/i.test(cleanPara) && !cleanPara.includes('style="color:')) {
+        return `<p style="margin: 14px 0; line-height: 1.6; color: #dc2626; font-weight: bold; font-size: 14px;">${cleanPara}</p>`;
+      }
+      return `<p style="margin: 12px 0; line-height: 1.6; color: #1e293b; font-size: 14px;">${cleanPara}</p>`;
+    })
+    .filter(Boolean)
+    .join('');
+};
+
+/**
  * Send an email with optional attachments
  */
 export const sendEmail = async ({ to, cc, bcc, subject, text, html, attachments = [] }) => {
@@ -64,7 +100,7 @@ export const sendEmail = async ({ to, cc, bcc, subject, text, html, attachments 
       replyTo: settings.from,
       subject,
       text,
-      html: html || (text ? text.replace(/\n/g, '<br/>') : ''),
+      html: html || (text ? formatEmailBodyToHtml(text) : ''),
       attachments,
     };
 

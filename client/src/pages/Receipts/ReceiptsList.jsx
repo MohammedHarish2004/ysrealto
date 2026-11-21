@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { receiptService, customerService, ownerService } from '../../services/api';
 import { Card, CardBody } from '../../components/Card';
+import { TaxYearFilter } from '../../components/TaxYearFilter';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { StatCard } from '../../components/StatCard';
@@ -58,6 +59,7 @@ export const ReceiptsList = () => {
   const [bankOwnerFilter, setBankOwnerFilter] = useState('');
   const [bankDateFrom, setBankDateFrom] = useState('');
   const [bankDateTo, setBankDateTo] = useState('');
+  const [bankTaxYearFilter, setBankTaxYearFilter] = useState({ year: 2026, quarter: '' });
 
   // Credit Settlements Filters & Search
   const [creditSearch, setCreditSearch] = useState('');
@@ -65,6 +67,7 @@ export const ReceiptsList = () => {
   const [creditOwnerFilter, setCreditOwnerFilter] = useState('');
   const [creditDateFrom, setCreditDateFrom] = useState('');
   const [creditDateTo, setCreditDateTo] = useState('');
+  const [creditTaxYearFilter, setCreditTaxYearFilter] = useState({ year: 2026, quarter: '' });
 
   // Selection (For Bank Receipts bulk email)
   const [selectedIds, setSelectedIds] = useState(new Set());
@@ -267,6 +270,50 @@ export const ReceiptsList = () => {
   const sortedBankReceipts = useMemo(() => sortItems(filteredBankReceipts), [filteredBankReceipts, sortConfig]);
   const sortedCreditReceipts = useMemo(() => sortItems(filteredCreditReceipts), [filteredCreditReceipts, sortConfig]);
 
+  const bankTotals = useMemo(() => {
+    let totalReceivedPaise = 0;
+    const tenantSet = new Set();
+    const ownerSet = new Set();
+
+    sortedBankReceipts.forEach((r) => {
+      totalReceivedPaise += r.amount_received_paise || 0;
+      if (r.customer_id) tenantSet.add(r.customer_id);
+      else if (r.customer_name) tenantSet.add(r.customer_name);
+
+      if (r.owner_id) ownerSet.add(r.owner_id);
+      else if (r.owner_name) ownerSet.add(r.owner_name);
+    });
+
+    return {
+      totalReceivedPaise,
+      tenantCount: tenantSet.size,
+      ownerCount: ownerSet.size,
+      receiptCount: sortedBankReceipts.length,
+    };
+  }, [sortedBankReceipts]);
+
+  const creditTotals = useMemo(() => {
+    let totalAppliedPaise = 0;
+    const tenantSet = new Set();
+    const ownerSet = new Set();
+
+    sortedCreditReceipts.forEach((r) => {
+      totalAppliedPaise += r.credit_applied_paise || r.total_settlement_paise || 0;
+      if (r.customer_id) tenantSet.add(r.customer_id);
+      else if (r.customer_name) tenantSet.add(r.customer_name);
+
+      if (r.owner_id) ownerSet.add(r.owner_id);
+      else if (r.owner_name) ownerSet.add(r.owner_name);
+    });
+
+    return {
+      totalAppliedPaise,
+      tenantCount: tenantSet.size,
+      ownerCount: ownerSet.size,
+      settlementCount: sortedCreditReceipts.length,
+    };
+  }, [sortedCreditReceipts]);
+
   // Bulk selection tracking for Bank Receipts
   const selectedList = useMemo(() => {
     return filteredBankReceipts.filter((r) => selectedIds.has(r.id));
@@ -437,7 +484,7 @@ export const ReceiptsList = () => {
       {activeTab === 'bank' && (
         <Card>
           <CardBody className="p-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Search Bank Receipts</label>
                 <div className="relative">
@@ -485,19 +532,36 @@ export const ReceiptsList = () => {
               </div>
 
               <div>
+                <TaxYearFilter
+                  value={bankTaxYearFilter}
+                  onChange={(val) => {
+                    setBankTaxYearFilter(val);
+                    setBankDateFrom(val.dateFrom);
+                    setBankDateTo(val.dateTo);
+                  }}
+                />
+              </div>
+
+              <div>
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Date Range</label>
                 <div className="flex items-center gap-1">
                   <input
                     type="date"
                     value={bankDateFrom}
-                    onChange={(e) => setBankDateFrom(e.target.value)}
+                    onChange={(e) => {
+                      setBankDateFrom(e.target.value);
+                      setBankTaxYearFilter((prev) => ({ ...prev, quarter: '' }));
+                    }}
                     className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-600"
                   />
                   <span className="text-slate-400 text-xs">-</span>
                   <input
                     type="date"
                     value={bankDateTo}
-                    onChange={(e) => setBankDateTo(e.target.value)}
+                    onChange={(e) => {
+                      setBankDateTo(e.target.value);
+                      setBankTaxYearFilter((prev) => ({ ...prev, quarter: '' }));
+                    }}
                     className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-600"
                   />
                 </div>
@@ -513,6 +577,7 @@ export const ReceiptsList = () => {
                     setBankOwnerFilter('');
                     setBankDateFrom('');
                     setBankDateTo('');
+                    setBankTaxYearFilter({ year: 2026, quarter: '' });
                   }}
                   className="w-full text-slate-500 hover:text-slate-700"
                 >
@@ -528,7 +593,7 @@ export const ReceiptsList = () => {
       {activeTab === 'credit' && (
         <Card>
           <CardBody className="p-4 bg-purple-50/20">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
               <div>
                 <label className="block text-[11px] font-semibold text-purple-900 mb-1">Search Credit Notes</label>
                 <div className="relative">
@@ -576,19 +641,36 @@ export const ReceiptsList = () => {
               </div>
 
               <div>
+                <TaxYearFilter
+                  value={creditTaxYearFilter}
+                  onChange={(val) => {
+                    setCreditTaxYearFilter(val);
+                    setCreditDateFrom(val.dateFrom);
+                    setCreditDateTo(val.dateTo);
+                  }}
+                />
+              </div>
+
+              <div>
                 <label className="block text-[11px] font-semibold text-purple-900 mb-1">Date Range</label>
                 <div className="flex items-center gap-1">
                   <input
                     type="date"
                     value={creditDateFrom}
-                    onChange={(e) => setCreditDateFrom(e.target.value)}
+                    onChange={(e) => {
+                      setCreditDateFrom(e.target.value);
+                      setCreditTaxYearFilter((prev) => ({ ...prev, quarter: '' }));
+                    }}
                     className="w-full px-2 py-1.5 border border-purple-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-1 focus:ring-purple-600"
                   />
                   <span className="text-purple-400 text-xs">-</span>
                   <input
                     type="date"
                     value={creditDateTo}
-                    onChange={(e) => setCreditDateTo(e.target.value)}
+                    onChange={(e) => {
+                      setCreditDateTo(e.target.value);
+                      setCreditTaxYearFilter((prev) => ({ ...prev, quarter: '' }));
+                    }}
                     className="w-full px-2 py-1.5 border border-purple-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-1 focus:ring-purple-600"
                   />
                 </div>
@@ -604,6 +686,7 @@ export const ReceiptsList = () => {
                     setCreditOwnerFilter('');
                     setCreditDateFrom('');
                     setCreditDateTo('');
+                    setCreditTaxYearFilter({ year: 2026, quarter: '' });
                   }}
                   className="w-full text-purple-700 hover:text-purple-950 hover:bg-purple-100/50"
                 >
@@ -906,6 +989,28 @@ export const ReceiptsList = () => {
                     </tr>
                   ))}
                 </tbody>
+                <tfoot className="bg-slate-100/90 border-t-2 border-slate-300 text-xs font-bold text-slate-800">
+                  <tr>
+                    <td colSpan={6} className="py-3 px-3">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-extrabold uppercase tracking-wider text-slate-900">TOTAL</span>
+                        <span className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full font-bold text-[11px]">
+                          {bankTotals.tenantCount} {bankTotals.tenantCount === 1 ? 'Tenant' : 'Tenants'}
+                        </span>
+                        <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full font-bold text-[11px]">
+                          {bankTotals.ownerCount} {bankTotals.ownerCount === 1 ? 'Co-Owner' : 'Co-Owners'}
+                        </span>
+                        <span className="text-slate-500 font-medium text-[11px]">
+                          ({bankTotals.receiptCount} {bankTotals.receiptCount === 1 ? 'Receipt' : 'Receipts'})
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 text-right font-extrabold text-slate-900 whitespace-nowrap">
+                      {formatINR(bankTotals.totalReceivedPaise)}
+                    </td>
+                    <td colSpan={3} className="py-3 px-3"></td>
+                  </tr>
+                </tfoot>
               </table>
             )}
           </div>
@@ -1103,6 +1208,28 @@ export const ReceiptsList = () => {
                     </tr>
                   ))}
                 </tbody>
+                <tfoot className="bg-slate-100/90 border-t-2 border-slate-300 text-xs font-bold text-slate-800">
+                  <tr>
+                    <td colSpan={5} className="py-3 px-3">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-extrabold uppercase tracking-wider text-slate-900">TOTAL</span>
+                        <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full font-bold text-[11px]">
+                          {creditTotals.tenantCount} {creditTotals.tenantCount === 1 ? 'Tenant' : 'Tenants'}
+                        </span>
+                        <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full font-bold text-[11px]">
+                          {creditTotals.ownerCount} {creditTotals.ownerCount === 1 ? 'Co-Owner' : 'Co-Owners'}
+                        </span>
+                        <span className="text-slate-500 font-medium text-[11px]">
+                          ({creditTotals.settlementCount} {creditTotals.settlementCount === 1 ? 'Settlement' : 'Settlements'})
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 text-right font-extrabold text-purple-950 bg-purple-50/40 whitespace-nowrap">
+                      {formatINR(creditTotals.totalAppliedPaise)}
+                    </td>
+                    <td colSpan={3} className="py-3 px-3"></td>
+                  </tr>
+                </tfoot>
               </table>
             )}
           </div>

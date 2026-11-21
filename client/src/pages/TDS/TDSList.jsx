@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { tdsService, customerService, ownerService } from '../../services/api';
 import { Card, CardBody } from '../../components/Card';
+import { TaxYearFilter } from '../../components/TaxYearFilter';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { StatCard } from '../../components/StatCard';
@@ -61,6 +62,7 @@ export const TDSList = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [customerFilter, setCustomerFilter] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('');
+  const [taxYearFilter, setTaxYearFilter] = useState({ year: 2026, quarter: '' });
   const [searchTerm, setSearchTerm] = useState('');
   const [sortConfig, setSortConfig] = useState({
     key: 'id',
@@ -137,6 +139,8 @@ export const TDSList = () => {
     try {
       setLoading(true);
       const params = {};
+      if (taxYearFilter?.dateFrom) params.date_from = taxYearFilter.dateFrom;
+      if (taxYearFilter?.dateTo) params.date_to = taxYearFilter.dateTo;
       if (statusFilter && statusFilter !== 'all') params.status = statusFilter;
       if (customerFilter) params.customer_id = customerFilter;
       if (ownerFilter) params.owner_id = ownerFilter;
@@ -153,7 +157,7 @@ export const TDSList = () => {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, customerFilter, ownerFilter, searchTerm, toast]);
+  }, [statusFilter, customerFilter, ownerFilter, taxYearFilter, searchTerm, toast]);
 
   const fetchCredits = useCallback(async () => {
     try {
@@ -288,6 +292,53 @@ export const TDSList = () => {
       return creditSortConfig.direction === 'asc' ? aVal - bVal : bVal - aVal;
     });
   }, [filteredCreditSettlements, creditSortConfig]);
+
+  const deductionTotals = useMemo(() => {
+    let totalPaidPaise = 0;
+    let totalOutstandingPaise = 0;
+    const tenantSet = new Set();
+    const ownerSet = new Set();
+
+    sortedRecords.forEach((r) => {
+      totalPaidPaise += r.tds_amount_paise || 0;
+      totalOutstandingPaise += r.outstanding_amount_paise || 0;
+      if (r.customer_id) tenantSet.add(r.customer_id);
+      else if (r.customer_name) tenantSet.add(r.customer_name);
+
+      if (r.owner_id) ownerSet.add(r.owner_id);
+      else if (r.owner_name) ownerSet.add(r.owner_name);
+    });
+
+    return {
+      totalPaidPaise,
+      totalOutstandingPaise,
+      tenantCount: tenantSet.size,
+      ownerCount: ownerSet.size,
+      recordCount: sortedRecords.length,
+    };
+  }, [sortedRecords]);
+
+  const creditLedgerTotals = useMemo(() => {
+    let totalSettledPaise = 0;
+    const tenantSet = new Set();
+    const ownerSet = new Set();
+
+    sortedCreditSettlements.forEach((c) => {
+      totalSettledPaise += c.credit_used_paise || c.tds_amount_paise || 0;
+      if (c.customer_id) tenantSet.add(c.customer_id);
+      else if (c.customer_name) tenantSet.add(c.customer_name);
+
+      if (c.owner_id) ownerSet.add(c.owner_id);
+      else if (c.owner_name) ownerSet.add(c.owner_name);
+    });
+
+    return {
+      totalSettledPaise,
+      tenantCount: tenantSet.size,
+      ownerCount: ownerSet.size,
+      count: sortedCreditSettlements.length,
+    };
+  }, [sortedCreditSettlements]);
 
   const getSortIcon = (key) => {
     if (sortConfig.key !== key) return <ArrowUpDown className="w-3 h-3 text-slate-400" />;
@@ -475,7 +526,7 @@ export const TDSList = () => {
           {/* Filters Card */}
           <Card>
             <CardBody className="p-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
                 {/* Search */}
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-500 mb-1">Search</label>
@@ -489,6 +540,14 @@ export const TDSList = () => {
                       className="w-full pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-purple-600"
                     />
                   </div>
+                </div>
+
+                {/* Tax Year & Quarter Filter */}
+                <div>
+                  <TaxYearFilter
+                    value={taxYearFilter}
+                    onChange={(val) => setTaxYearFilter(val)}
+                  />
                 </div>
 
                 {/* Lifecycle Status Filter */}
@@ -817,6 +876,31 @@ export const TDSList = () => {
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot className="bg-slate-100/90 border-t-2 border-slate-300 text-xs font-bold text-slate-800">
+                    <tr>
+                      <td colSpan={7} className="py-3 px-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-extrabold uppercase tracking-wider text-slate-900">TOTAL</span>
+                          <span className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full font-bold text-[11px]">
+                            {deductionTotals.tenantCount} {deductionTotals.tenantCount === 1 ? 'Tenant' : 'Tenants'}
+                          </span>
+                          <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full font-bold text-[11px]">
+                            {deductionTotals.ownerCount} {deductionTotals.ownerCount === 1 ? 'Co-Owner' : 'Co-Owners'}
+                          </span>
+                          <span className="text-slate-500 font-medium text-[11px]">
+                            ({deductionTotals.recordCount} {deductionTotals.recordCount === 1 ? 'Record' : 'Records'})
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right font-extrabold text-slate-900 whitespace-nowrap">
+                        {formatINR(deductionTotals.totalPaidPaise)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-bold text-amber-900 bg-amber-50/30 whitespace-nowrap">
+                        {formatINR(deductionTotals.totalOutstandingPaise)}
+                      </td>
+                      <td colSpan={3} className="py-3 px-3"></td>
+                    </tr>
+                  </tfoot>
                 </table>
               )}
             </div>
@@ -1052,6 +1136,28 @@ export const TDSList = () => {
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot className="bg-slate-100/90 border-t-2 border-slate-300 text-xs font-bold text-slate-800">
+                    <tr>
+                      <td colSpan={5} className="py-3 px-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-extrabold uppercase tracking-wider text-slate-900">TOTAL</span>
+                          <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full font-bold text-[11px]">
+                            {creditLedgerTotals.tenantCount} {creditLedgerTotals.tenantCount === 1 ? 'Tenant' : 'Tenants'}
+                          </span>
+                          <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full font-bold text-[11px]">
+                            {creditLedgerTotals.ownerCount} {creditLedgerTotals.ownerCount === 1 ? 'Co-Owner' : 'Co-Owners'}
+                          </span>
+                          <span className="text-slate-500 font-medium text-[11px]">
+                            ({creditLedgerTotals.count} {creditLedgerTotals.count === 1 ? 'Settlement' : 'Settlements'})
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right font-extrabold text-purple-950 bg-purple-50/40 whitespace-nowrap">
+                        {formatINR(creditLedgerTotals.totalSettledPaise)}
+                      </td>
+                      <td colSpan={2} className="py-3 px-3"></td>
+                    </tr>
+                  </tfoot>
                 </table>
               )}
             </div>

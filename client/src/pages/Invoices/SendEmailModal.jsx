@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Mail,
@@ -10,10 +10,15 @@ import {
   CheckCircle2,
   Building2,
   Calendar,
+  Palette,
+  Bold,
+  Italic,
+  Underline,
 } from 'lucide-react';
 import { invoiceService } from '../../services/api';
 import { Button } from '../../components/Button';
 import { useToast } from '../../context/ToastContext';
+import { parseColorTagsToHtml, insertTagInTextarea } from '../../utils/emailFormatter';
 
 export const SendEmailModal = ({ isOpen, invoiceId, onClose, onSuccess }) => {
   const [loading, setLoading] = useState(true);
@@ -27,6 +32,20 @@ export const SendEmailModal = ({ isOpen, invoiceId, onClose, onSuccess }) => {
   const [body, setBody] = useState('');
   const [attachmentFilename, setAttachmentFilename] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [previewMode, setPreviewMode] = useState(false);
+  const [customColor, setCustomColor] = useState('#dc2626');
+  const emailTextareaRef = useRef(null);
+
+  const handleApplyColor = (openTag, closeTag, placeholder = 'Text') => {
+    insertTagInTextarea(
+      emailTextareaRef.current,
+      body,
+      setBody,
+      openTag,
+      closeTag,
+      placeholder
+    );
+  };
 
   const toast = useToast();
 
@@ -249,18 +268,119 @@ export const SendEmailModal = ({ isOpen, invoiceId, onClose, onSuccess }) => {
               {/* Email Body */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                    Message Body (Preview & Edit) <span className="text-red-500">*</span>
-                  </label>
-                  <span className="text-[11px] text-slate-400">Y's Rialto NRI Rental Template</span>
+                  <div className="flex items-center gap-2">
+                    <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                      Message Body <span className="text-red-500">*</span>
+                    </label>
+                  </div>
+                  <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMode(false)}
+                      className={`px-2.5 py-1 rounded-md font-medium transition-colors ${!previewMode ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                      ✏️ Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMode(true)}
+                      className={`px-2.5 py-1 rounded-md font-medium transition-colors ${previewMode ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                      👁️ Email Preview
+                    </button>
+                  </div>
                 </div>
-                <textarea
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  required
-                  rows={14}
-                  className="w-full p-3.5 border border-slate-200 rounded-xl text-slate-800 text-xs font-sans focus:outline-none focus:ring-2 focus:ring-blue-500 leading-relaxed"
-                />
+
+                {!previewMode ? (
+                  <div>
+                    {/* Quick Formatting Toolbar */}
+                    <div className="flex flex-wrap items-center gap-1.5 p-2 bg-slate-100/90 border border-slate-200 border-b-0 rounded-t-xl">
+                      <span className="text-[11px] font-semibold text-slate-600 mr-1 flex items-center gap-1">
+                        <Palette className="w-3.5 h-3.5 text-slate-500" /> Color:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyColor('[red]', '[/red]', 'Important Text')}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-red-700 bg-red-100 hover:bg-red-200 border border-red-300 rounded shadow-2xs"
+                      >
+                        <span className="w-2 h-2 rounded-full bg-red-600 inline-block"></span> Red
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyColor('[blue]', '[/blue]', 'Info Text')}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-blue-700 bg-blue-100 hover:bg-blue-200 border border-blue-300 rounded shadow-2xs"
+                      >
+                        <span className="w-2 h-2 rounded-full bg-blue-600 inline-block"></span> Blue
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyColor('[green]', '[/green]', 'Paid / Received')}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded shadow-2xs"
+                      >
+                        <span className="w-2 h-2 rounded-full bg-emerald-600 inline-block"></span> Green
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyColor('[orange]', '[/orange]', 'Due Notice')}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded shadow-2xs"
+                      >
+                        <span className="w-2 h-2 rounded-full bg-amber-500 inline-block"></span> Orange
+                      </button>
+
+                      {/* Custom color picker */}
+                      <div className="inline-flex items-center gap-1 pl-1 ml-1 border-l border-slate-300">
+                        <input
+                          type="color"
+                          value={customColor}
+                          onChange={(e) => setCustomColor(e.target.value)}
+                          className="w-4 h-4 rounded cursor-pointer border border-slate-300 p-0"
+                          title="Pick custom color"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleApplyColor(`[color=${customColor}]`, '[/color]', 'Custom Colored Text')}
+                          className="px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded shadow-2xs"
+                        >
+                          Custom
+                        </button>
+                      </div>
+
+                      {/* Bold / Underline */}
+                      <div className="inline-flex items-center gap-1 pl-1 ml-1 border-l border-slate-300">
+                        <button
+                          type="button"
+                          title="Bold"
+                          onClick={() => handleApplyColor('[b]', '[/b]', 'Bold text')}
+                          className="p-1 text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded shadow-2xs"
+                        >
+                          <Bold className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Underline"
+                          onClick={() => handleApplyColor('[u]', '[/u]', 'Underlined text')}
+                          className="p-1 text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded shadow-2xs"
+                        >
+                          <Underline className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <textarea
+                      ref={emailTextareaRef}
+                      value={body}
+                      onChange={(e) => setBody(e.target.value)}
+                      required
+                      rows={14}
+                      className="w-full p-3.5 border border-slate-200 rounded-b-xl text-slate-800 text-xs font-sans focus:outline-none focus:ring-2 focus:ring-blue-500 leading-relaxed"
+                    />
+                  </div>
+                ) : (
+                  <div
+                    className="w-full min-h-[260px] max-h-[380px] overflow-y-auto p-4 border border-slate-200 rounded-xl bg-white text-xs leading-relaxed"
+                    dangerouslySetInnerHTML={{ __html: parseColorTagsToHtml(body) }}
+                  />
+                )}
               </div>
             </form>
           )}

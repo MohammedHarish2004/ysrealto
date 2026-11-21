@@ -8,6 +8,9 @@ import {
   FileText,
   Receipt,
   BarChart3,
+  FileBarChart,
+  BookOpen,
+  ChevronDown,
   ScrollText,
   Settings,
   Menu,
@@ -71,6 +74,18 @@ const navigationItems = [
     path: '/reports',
     icon: BarChart3,
     isCurrent: true,
+    children: [
+      {
+        name: 'Normal Reports',
+        path: '/reports/normal',
+        icon: FileBarChart,
+      },
+      {
+        name: 'Statement Reports',
+        path: '/reports/statements',
+        icon: BookOpen,
+      },
+    ],
   },
   {
     name: 'Master Logs',
@@ -118,7 +133,18 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
     };
   }, []);
 
+  const [reportsOpen, setReportsOpen] = useState(true);
+
+  // Keep Reports submenu open when navigating inside reports
+  useEffect(() => {
+    if (location.pathname.startsWith('/reports')) {
+      setReportsOpen(true);
+    }
+  }, [location.pathname]);
+
   const getPageTitle = () => {
+    if (location.pathname === '/reports/normal' || location.pathname === '/reports') return 'Normal Reports';
+    if (location.pathname === '/reports/statements') return 'Statement Reports';
     const item = navigationItems.find((n) => n.path === location.pathname);
     return item ? item.name : "Y's rialto Managing System";
   };
@@ -161,6 +187,57 @@ export const MainLayout = ({ children, onRefresh, isRefreshing = false }) => {
         <nav className="flex-1 px-4 py-2 space-y-1 overflow-y-auto">
           {navigationItems.map((item) => {
             const Icon = item.icon;
+            if (item.children) {
+              const isChildActive = item.children.some((c) => location.pathname === c.path);
+              return (
+                <div key={item.name} className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setReportsOpen(!reportsOpen)}
+                    className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-lg text-xs font-medium transition-all ${
+                      isChildActive
+                        ? 'bg-slate-800 text-white'
+                        : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <Icon className="w-4 h-4 shrink-0 transition group-hover:scale-105" />
+                      <span>{item.name}</span>
+                    </div>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                        reportsOpen ? 'rotate-180 text-blue-400' : 'text-slate-400'
+                      }`}
+                    />
+                  </button>
+                  {reportsOpen && (
+                    <div className="pl-4 pr-1 py-1 space-y-1 border-l-2 border-slate-700/60 ml-5">
+                      {item.children.map((subItem) => {
+                        const SubIcon = subItem.icon;
+                        return (
+                          <NavLink
+                            key={subItem.path}
+                            to={subItem.path}
+                            onClick={() => setSidebarOpen(false)}
+                            className={({ isActive }) =>
+                              `group flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all ${
+                                isActive
+                                  ? 'bg-blue-600 text-white shadow-sm font-semibold'
+                                  : 'text-slate-400 hover:bg-slate-800/60 hover:text-white'
+                              }`
+                            }
+                          >
+                            <SubIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span>{subItem.name}</span>
+                          </NavLink>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
             return (
               <NavLink
                 key={item.path}

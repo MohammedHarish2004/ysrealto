@@ -28,6 +28,7 @@ import { Card, CardHeader, CardBody } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { StatCard } from '../../components/StatCard';
+import { TaxYearFilter } from '../../components/TaxYearFilter';
 import { EmptyState } from '../../components/EmptyState';
 import { TableSkeleton } from '../../components/Loader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -73,6 +74,7 @@ export const InvoicesList = () => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   });
+  const [taxYearFilter, setTaxYearFilter] = useState({ year: 2026, quarter: '' });
   const [invoiceDateFilter, setInvoiceDateFilter] = useState('');
   const [customerFilter, setCustomerFilter] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('');
@@ -140,8 +142,10 @@ export const InvoicesList = () => {
     try {
       setLoading(true);
       const params = {};
-      if (billingMonthFilter) params.billing_month = billingMonthFilter;
-      if (invoiceDateFilter) params.invoice_date = invoiceDateFilter;
+      if (taxYearFilter?.dateFrom) params.from_date = taxYearFilter.dateFrom;
+      if (taxYearFilter?.dateTo) params.to_date = taxYearFilter.dateTo;
+      if (billingMonthFilter && !taxYearFilter?.dateFrom) params.billing_month = billingMonthFilter;
+      if (invoiceDateFilter && !taxYearFilter?.dateFrom) params.invoice_date = invoiceDateFilter;
       if (customerFilter) params.customer_id = customerFilter;
       if (ownerFilter) params.owner_id = ownerFilter;
       if (generationTypeFilter && generationTypeFilter !== 'all') params.generation_type = generationTypeFilter;
@@ -161,7 +165,7 @@ export const InvoicesList = () => {
     } finally {
       setLoading(false);
     }
-  }, [billingMonthFilter, invoiceDateFilter, customerFilter, ownerFilter, generationTypeFilter, emailStatusFilter, searchTerm, currentPage, itemsPerPage]);
+  }, [billingMonthFilter, taxYearFilter, invoiceDateFilter, customerFilter, ownerFilter, generationTypeFilter, emailStatusFilter, searchTerm, currentPage, itemsPerPage]);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -454,6 +458,59 @@ export const InvoicesList = () => {
     return sorted;
   }, [displayedInvoices, sortConfig]);
 
+  const tableTotals = useMemo(() => {
+    let grossTotalPaise = 0;
+    let rentAmountPaise = 0;
+    let paidAmountPaise = 0;
+    let rentBalancePaise = 0;
+    let tdsTotalPaise = 0;
+    let paidTdsPaise = 0;
+    let tdsOutstandingPaise = 0;
+
+    const tenantSet = new Set();
+    const ownerSet = new Set();
+
+    sortedInvoices.forEach((inv) => {
+      const totalPaise = inv.total_amount_paise || 0;
+      const tdsRequired = inv.tds_amount_paise || Math.round(totalPaise * 0.312);
+      const rentAmount = inv.rent_amount_paise || Math.max(0, totalPaise - tdsRequired);
+      const rentPaid = inv.paid_amount_paise || 0;
+      const rentBalance = Math.max(0, rentAmount - rentPaid);
+      const tdsOutstanding =
+        inv.tds_outstanding_paise !== undefined && inv.tds_outstanding_paise !== null
+          ? inv.tds_outstanding_paise
+          : tdsRequired;
+      const paidTds = Math.max(0, tdsRequired - tdsOutstanding);
+
+      grossTotalPaise += totalPaise;
+      rentAmountPaise += rentAmount;
+      paidAmountPaise += rentPaid;
+      rentBalancePaise += rentBalance;
+      tdsTotalPaise += tdsRequired;
+      paidTdsPaise += paidTds;
+      tdsOutstandingPaise += tdsOutstanding;
+
+      if (inv.customer_id) tenantSet.add(inv.customer_id);
+      else if (inv.customer_name) tenantSet.add(inv.customer_name);
+
+      if (inv.owner_id) ownerSet.add(inv.owner_id);
+      else if (inv.owner_name) ownerSet.add(inv.owner_name);
+    });
+
+    return {
+      grossTotalPaise,
+      rentAmountPaise,
+      paidAmountPaise,
+      rentBalancePaise,
+      tdsTotalPaise,
+      paidTdsPaise,
+      tdsOutstandingPaise,
+      tenantCount: tenantSet.size,
+      ownerCount: ownerSet.size,
+      invoiceCount: sortedInvoices.length,
+    };
+  }, [sortedInvoices]);
+
   const renderSortHeader = (label, key, align = 'left') => {
     const isActive = sortConfig.key === key;
     return (
@@ -552,6 +609,7 @@ export const InvoicesList = () => {
 
   const hasActiveFilters = Boolean(
     searchTerm ||
+    taxYearFilter?.quarter ||
     invoiceDateFilter ||
     customerFilter ||
     ownerFilter ||
@@ -564,6 +622,7 @@ export const InvoicesList = () => {
   const handleResetFilters = () => {
     const d = new Date();
     setBillingMonthFilter(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    setTaxYearFilter({ year: 2026, quarter: '' });
     setInvoiceDateFilter('');
     setSearchTerm('');
     setCustomerFilter('');
@@ -671,6 +730,18 @@ export const InvoicesList = () => {
                 />
               </div>
             </div>
+
+            {/* Tax Year Filter */}
+            <TaxYearFilter
+              value={taxYearFilter}
+              onChange={(val) => {
+                setTaxYearFilter(val);
+                if (val.quarter) {
+                  setBillingMonthFilter('');
+                  setInvoiceDateFilter('');
+                }
+              }}
+            />
 
             {/* Billing Month */}
             <div>
@@ -1379,6 +1450,46 @@ export const InvoicesList = () => {
                   );
                 })}
                 </tbody>
+                <tfoot className="bg-slate-100/90 border-t-2 border-slate-300 text-xs font-bold text-slate-800">
+                  <tr>
+                    <td colSpan={5} className="py-3 px-3">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-extrabold uppercase tracking-wider text-slate-900">TOTAL</span>
+                        <span className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full font-bold text-[11px]">
+                          {tableTotals.tenantCount} {tableTotals.tenantCount === 1 ? 'Tenant' : 'Tenants'}
+                        </span>
+                        <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full font-bold text-[11px]">
+                          {tableTotals.ownerCount} {tableTotals.ownerCount === 1 ? 'Co-Owner' : 'Co-Owners'}
+                        </span>
+                        <span className="text-slate-500 font-medium text-[11px]">
+                          ({tableTotals.invoiceCount} {tableTotals.invoiceCount === 1 ? 'Invoice' : 'Invoices'})
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 text-right font-extrabold text-slate-900 border-r-2 border-slate-300 whitespace-nowrap">
+                      {formatINR(tableTotals.grossTotalPaise)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-bold text-slate-800 bg-emerald-50/20 whitespace-nowrap">
+                      {formatINR(tableTotals.rentAmountPaise)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-bold text-emerald-700 bg-emerald-50/20 whitespace-nowrap">
+                      {formatINR(tableTotals.paidAmountPaise)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-bold text-rose-700 bg-emerald-50/20 border-r-2 border-slate-300 whitespace-nowrap">
+                      {formatINR(tableTotals.rentBalancePaise)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-bold text-slate-900 bg-amber-50/20 whitespace-nowrap">
+                      {formatINR(tableTotals.tdsTotalPaise)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-bold text-emerald-700 bg-amber-50/20 whitespace-nowrap">
+                      {formatINR(tableTotals.paidTdsPaise)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-bold text-amber-900 bg-amber-50/20 border-r-2 border-slate-300 whitespace-nowrap">
+                      {formatINR(tableTotals.tdsOutstandingPaise)}
+                    </td>
+                    <td colSpan={2} className="py-3 px-3"></td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           )}

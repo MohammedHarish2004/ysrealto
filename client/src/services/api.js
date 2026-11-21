@@ -288,4 +288,8 @@ export const reportService = {
     const query = new URLSearchParams(params).toString();
     return api.get(`/reports/financial${query ? `?${query}` : ''}`);
   },
+  getFinancialReport: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    return api.get(`/reports/financial${query ? `?${query}` : ''}`);
+  },
 };

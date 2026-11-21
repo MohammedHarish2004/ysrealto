@@ -14,7 +14,8 @@ import InvoicesList from './pages/Invoices/InvoicesList';
 import SettingsPage from './pages/Settings/SettingsPage';
 import { ReceiptsList } from './pages/Receipts/ReceiptsList';
 import { TDSList } from './pages/TDS/TDSList';
-import { ReportsList } from './pages/Reports/ReportsList';
+import { NormalReports } from './pages/Reports/NormalReports';
+import { StatementReports } from './pages/Reports/StatementReports';
 
 export function App() {
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -83,7 +84,9 @@ export function App() {
                       <Route path="/tds" element={<TDSList />} />
 
                       {/* Reports */}
-                      <Route path="/reports" element={<ReportsList />} />
+                      <Route path="/reports" element={<Navigate to="/reports/normal" replace />} />
+                      <Route path="/reports/normal" element={<NormalReports />} />
+                      <Route path="/reports/statements" element={<StatementReports />} />
 
                       {/* Settings (Signature & Invoicing Config) */}
                       <Route path="/settings" element={<SettingsPage />} />
