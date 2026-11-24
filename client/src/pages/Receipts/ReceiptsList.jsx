@@ -323,12 +323,21 @@ export const ReceiptsList = () => {
     return new Set(selectedList.map((r) => r.customer_id));
   }, [selectedList]);
 
-  const isSingleTenant = uniqueCustomerIds.size === 1;
+  const isSingleTenant = uniqueCustomerIds.size === 1 && selectedList.length > 0;
+  const focusedCustomerId = isSingleTenant ? selectedList[0].customer_id : null;
   const focusedCustomerName = isSingleTenant && selectedList.length > 0 ? selectedList[0].customer_name : '';
+
+  // Filter displayed receipts when a single tenant is selected (matching Invoices behavior)
+  const displayedBankReceipts = useMemo(() => {
+    if (focusedCustomerId) {
+      return sortedBankReceipts.filter((r) => r.customer_id === focusedCustomerId);
+    }
+    return sortedBankReceipts;
+  }, [sortedBankReceipts, focusedCustomerId]);
 
   const handleSelectAll = (e) => {
     if (e.target.checked) {
-      setSelectedIds(new Set(filteredBankReceipts.map((r) => r.id)));
+      setSelectedIds(new Set(displayedBankReceipts.map((r) => r.id)));
     } else {
       setSelectedIds(new Set());
     }
@@ -393,14 +402,40 @@ export const ReceiptsList = () => {
 
         <div className="flex items-center gap-2 flex-wrap">
           {activeTab === 'bank' && selectedIds.size > 0 && (
-            <Button
-              variant="outline"
-              size="sm"
-              icon={Mail}
-              onClick={() => setIsBulkEmailOpen(true)}
-            >
-              Send Consolidated Email ({selectedIds.size})
-            </Button>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-md">
+                {selectedIds.size} selected
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setSelectedIds(new Set())}
+              >
+                Clear
+              </Button>
+              {isSingleTenant ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={Mail}
+                  onClick={() => setIsBulkEmailOpen(true)}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                >
+                  Send Email ({selectedIds.size})
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={Mail}
+                  disabled={true}
+                  className="opacity-50 cursor-not-allowed text-slate-400 border-slate-300"
+                  title="Bulk email is blocked when multiple companies are selected. Please select one customer to send email."
+                >
+                  Send Email (Blocked)
+                </Button>
+              )}
+            </div>
           )}
 
           <Button
@@ -700,14 +735,22 @@ export const ReceiptsList = () => {
 
       {/* Bank Receipts Selection Banner */}
       {activeTab === 'bank' && selectedIds.size > 0 && (
-        <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-semibold text-blue-900 text-xs">
-              {selectedIds.size} of {filteredBankReceipts.length} receipt(s) selected
+        <div className="bg-amber-50/90 border border-amber-200 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <span className="font-bold text-amber-950 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+              {isSingleTenant
+                ? `${selectedIds.size} of ${displayedBankReceipts.length} selected for:`
+                : `${selectedIds.size} of ${sortedBankReceipts.length} receipt(s) selected`}
             </span>
             {isSingleTenant && focusedCustomerName && (
-              <span className="font-bold text-blue-950 text-xs bg-white px-2 py-0.5 rounded border border-blue-200">
+              <span className="font-bold text-blue-900 bg-blue-100/90 border border-blue-300 px-2.5 py-0.5 rounded-full">
                 {focusedCustomerName}
+              </span>
+            )}
+            {isSingleTenant && sortedBankReceipts.length > displayedBankReceipts.length && (
+              <span className="text-amber-800/90 text-[11px] font-medium bg-amber-100/80 px-2 py-0.5 rounded border border-amber-200">
+                {sortedBankReceipts.length - displayedBankReceipts.length} other company receipt(s) hidden to prevent overlap
               </span>
             )}
             {!isSingleTenant && (
@@ -715,31 +758,32 @@ export const ReceiptsList = () => {
                 Multiple tenants selected ({uniqueCustomerIds.size} companies)
               </span>
             )}
-            {selectedIds.size < filteredBankReceipts.length && (
+            {selectedIds.size < displayedBankReceipts.length && (
               <button
                 type="button"
-                onClick={() => setSelectedIds(new Set(filteredBankReceipts.map((r) => r.id)))}
-                className="text-xs text-blue-600 hover:text-blue-800 underline font-medium ml-1 cursor-pointer"
+                onClick={() => setSelectedIds(new Set(displayedBankReceipts.map((r) => r.id)))}
+                className="text-amber-900 underline hover:text-black font-semibold cursor-pointer"
               >
-                Select all {filteredBankReceipts.length}
+                Select all {displayedBankReceipts.length}
               </button>
             )}
             <button
               type="button"
               onClick={() => setSelectedIds(new Set())}
-              className="text-xs text-slate-500 hover:text-slate-700 underline font-medium ml-1 cursor-pointer"
+              className="text-slate-600 underline hover:text-slate-900 cursor-pointer font-medium ml-1"
             >
-              Clear selection
+              Clear (show all {sortedBankReceipts.length} receipts)
             </button>
           </div>
 
           <div className="flex items-center gap-2">
             {isSingleTenant ? (
               <Button
-                variant="outline"
+                variant="primary"
                 size="xs"
                 icon={Mail}
                 onClick={() => setIsBulkEmailOpen(true)}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white"
               >
                 Send Consolidated Email ({selectedIds.size})
               </Button>
@@ -763,7 +807,7 @@ export const ReceiptsList = () => {
               <div className="p-4">
                 <TableSkeleton rows={5} cols={9} />
               </div>
-            ) : sortedBankReceipts.length === 0 ? (
+            ) : displayedBankReceipts.length === 0 ? (
               <div className="p-8">
                 <EmptyState
                   icon={FileText}
@@ -780,7 +824,7 @@ export const ReceiptsList = () => {
                     <th className="py-3 px-3 w-8">
                       <input
                         type="checkbox"
-                        checked={filteredBankReceipts.length > 0 && selectedIds.size === filteredBankReceipts.length}
+                        checked={displayedBankReceipts.length > 0 && selectedIds.size === displayedBankReceipts.length}
                         onChange={handleSelectAll}
                         className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                       />
@@ -839,7 +883,7 @@ export const ReceiptsList = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {sortedBankReceipts
+                  {displayedBankReceipts
                     .slice((bankPage - 1) * bankLimit, bankPage * bankLimit)
                     .map((r) => (
                     <tr
@@ -1016,8 +1060,8 @@ export const ReceiptsList = () => {
           </div>
           <Pagination
             currentPage={bankPage}
-            totalPages={Math.ceil(sortedBankReceipts.length / bankLimit) || 1}
-            totalItems={sortedBankReceipts.length}
+            totalPages={Math.ceil(displayedBankReceipts.length / bankLimit) || 1}
+            totalItems={displayedBankReceipts.length}
             limit={bankLimit}
             onPageChange={setBankPage}
             onLimitChange={(l) => {

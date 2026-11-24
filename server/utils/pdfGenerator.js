@@ -144,7 +144,7 @@ export const generateInvoicePDF = async (invoiceData, dscSettings = {}) => {
           if (trimmed) {
             doc.text(trimmed, ownerX, ownerLineY, { width: ownerTextWidth, lineGap: 1.5 });
             const addrH = doc.heightOfString(trimmed, { width: ownerTextWidth, lineGap: 1.5 });
-            ownerLineY += Math.max(13, addrH + 2);
+            ownerLineY += Math.max(14, Math.ceil(addrH) + 3);
           }
         }
       }
@@ -152,13 +152,13 @@ export const generateInvoicePDF = async (invoiceData, dscSettings = {}) => {
         const mobText = String(owner_snapshot.mobile);
         doc.text(mobText, ownerX, ownerLineY, { width: ownerTextWidth });
         const mobH = doc.heightOfString(mobText, { width: ownerTextWidth });
-        ownerLineY += Math.max(13, mobH + 2);
+        ownerLineY += Math.max(14, Math.ceil(mobH) + 3);
       }
       if (owner_snapshot.email) {
         const emailText = String(owner_snapshot.email);
         doc.text(emailText, ownerX, ownerLineY, { width: ownerTextWidth });
         const emailH = doc.heightOfString(emailText, { width: ownerTextWidth });
-        ownerLineY += Math.max(13, emailH + 2);
+        ownerLineY += Math.max(14, Math.ceil(emailH) + 3);
       }
 
       // "INVOICE" Title on far right
@@ -342,13 +342,13 @@ export const generateInvoicePDF = async (invoiceData, dscSettings = {}) => {
       let leftY = bottomStartY + 4;
 
       doc.fontSize(9.5).font(fontReg).fillColor(gray).text('Net Payable In Words', leftPadX, leftY);
-      leftY += 14;
+      leftY += 15;
 
       doc.fontSize(10).font(fontBold).fillColor(black);
-      const wordsStr = numberToWordsINR(netPayablePaise);
-      doc.text(wordsStr, leftPadX, leftY, { width: leftContentWidth, lineGap: 1.5 });
-      const wordsH = doc.heightOfString(wordsStr, { width: leftContentWidth, lineGap: 1.5 });
-      leftY += wordsH + 8;
+      const wordsStr = numberToWordsINR(total_amount_paise || 0);
+      doc.text(wordsStr, leftPadX, leftY, { width: leftContentWidth, lineGap: 2 });
+      const wordsH = doc.heightOfString(wordsStr, { width: leftContentWidth, lineGap: 2 });
+      leftY += Math.ceil(wordsH) + 12;
 
       // Bank Details
       if (owner_snapshot.bank_details) {
@@ -359,12 +359,12 @@ export const generateInvoicePDF = async (invoiceData, dscSettings = {}) => {
           if (trimmed) {
             doc.text(trimmed, leftPadX, leftY, { width: leftContentWidth, lineGap: 1.5 });
             const lineH = doc.heightOfString(trimmed, { width: leftContentWidth, lineGap: 1.5 });
-            leftY += lineH + 2;
+            leftY += Math.max(13, Math.ceil(lineH) + 2);
           }
         }
       }
 
-      leftY += 8;
+      leftY += 10;
 
       // Terms & Conditions
       doc.fontSize(9.5).font(fontBold).fillColor(black).text('Terms & Conditions', leftPadX, leftY);

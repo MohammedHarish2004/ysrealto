@@ -775,6 +775,128 @@ export const downloadPdf = async (req, res) => {
   }
 };
 
+export const getReceiptEmailTemplate = async (receipt, customer) => {
+  let monthStr = '';
+  if (receipt.description) {
+    const match = receipt.description.match(/(?:Month of\s+)([A-Za-z]+\s+\d{4})/i);
+    if (match) {
+      monthStr = match[1];
+    }
+  }
+  if (!monthStr && receipt.payment_date) {
+    const [y, m] = receipt.payment_date.split('-');
+    const d = new Date(parseInt(y, 10), parseInt(m, 10) - 1, 1);
+    monthStr = d.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  }
+  if (!monthStr) {
+    monthStr = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  }
+
+  const subjectRow = await get("SELECT value FROM settings WHERE key = 'receipt_email_subject_template'");
+  const bodyRow = await get("SELECT value FROM settings WHERE key = 'receipt_email_body_template'");
+
+  const defaultSubject = "Payment Receipt for {month} from Y's Rialto";
+  const defaultBody = `Dear Sir/Madam, 
+
+Greetings of the day.
+
+Please find attached the official Payment Receipt for your reference.
+
+Thank you for your prompt payment for the Month of {month}.
+
+In case of any query on this receipt, please contact rental@ysrialto.com duly mentioning the receipt number.
+
+Thanking you with best regards
+
+Mohammed Yaser Panakkat
+Mobile No: +91 9633404080
+Whats App No (UAE Contact No) : +97150 4000674`;
+
+  let subject = subjectRow?.value || defaultSubject;
+  let body = bodyRow?.value || defaultBody;
+
+  const totalPaise = (receipt.amount_received_paise || 0) + (receipt.credit_applied_paise || 0);
+  const formattedAmount = (totalPaise / 100).toLocaleString('en-IN', {
+    maximumFractionDigits: 2,
+    minimumFractionDigits: 2,
+  });
+
+  subject = subject
+    .replace(/{month}/g, monthStr)
+    .replace(/{receipt_number}/g, receipt.receipt_number || '')
+    .replace(/{customer_name}/g, customer?.company_name || receipt.customer_name || '')
+    .replace(/{payment_date}/g, receipt.payment_date || '')
+    .replace(/{amount}/g, `₹${formattedAmount}`);
+
+  body = body
+    .replace(/{month}/g, monthStr)
+    .replace(/{receipt_number}/g, receipt.receipt_number || '')
+    .replace(/{customer_name}/g, customer?.company_name || receipt.customer_name || '')
+    .replace(/{payment_date}/g, receipt.payment_date || '')
+    .replace(/{amount}/g, `₹${formattedAmount}`);
+
+  const ownerWords = (receipt.owner_name || '').trim().split(/\s+/).filter(Boolean);
+  const ownerFirstTwo = (ownerWords.length >= 2 ? `${ownerWords[0]} ${ownerWords[1]}` : (ownerWords[0] || 'Owner')).replace(/[\\/:*?"<>|]/g, '');
+  const pDate = receipt.payment_date ? new Date(receipt.payment_date) : new Date();
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const year = !isNaN(pDate.getFullYear()) ? pDate.getFullYear() : '2026';
+  const shortMonthStr = !isNaN(pDate.getMonth()) ? monthNames[pDate.getMonth()] : 'Nov';
+  const safeNum = String(receipt.receipt_number || receipt.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filename = `${safeNum}_${ownerFirstTwo}_${shortMonthStr}_${year}.pdf`;
+
+  return { subject, body, monthStr, filename };
+};
+
+/**
+ * GET /api/receipts/:id/email-preview
+ */
+export const getReceiptEmailPreview = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const receipt = await get(
+      `SELECT 
+        pr.*,
+        c.company_name as customer_name,
+        c.email as customer_email,
+        o.name as owner_name,
+        i.invoice_number
+      FROM payments_receipts pr
+      JOIN customers c ON pr.customer_id = c.id
+      JOIN owners o ON pr.owner_id = o.id
+      LEFT JOIN invoices i ON pr.invoice_id = i.id
+      WHERE pr.id = ?`,
+      [id]
+    );
+
+    if (!receipt) {
+      return res.status(404).json({ success: false, message: 'Receipt not found' });
+    }
+
+    const customer = { company_name: receipt.customer_name, email: receipt.customer_email };
+    const smtpSettings = await getSmtpSettings();
+    const template = await getReceiptEmailTemplate(receipt, customer);
+
+    res.json({
+      success: true,
+      data: {
+        from: smtpSettings.from,
+        from_name: smtpSettings.fromName,
+        to: receipt.customer_email || '',
+        customer_name: receipt.customer_name || '',
+        subject: template.subject,
+        body: template.body,
+        attachment_filename: template.filename,
+        receipt_number: receipt.receipt_number,
+        payment_date: receipt.payment_date,
+        amount_received_paise: receipt.amount_received_paise,
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching receipt email preview:', error);
+    res.status(500).json({ success: false, message: 'Failed to generate receipt email preview', error: error.message });
+  }
+};
+
 /**
  * POST /api/receipts/:id/send-email - Email single receipt
  */
@@ -817,17 +939,12 @@ export const sendReceiptEmail = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Receipt PDF is missing. Please regenerate.' });
     }
 
-    const subject = custom_subject || `Payment Receipt - ${receipt.receipt_number} from Y's Rialto`;
-    const body = custom_body || `Dear ${receipt.customer_name},\n\nPlease find attached the official Payment Receipt (${receipt.receipt_number}) for payment received on ${receipt.payment_date}.\n\nThank you for your business.\n\nBest regards,\nY's Rialto Management`;
+    const customer = { company_name: receipt.customer_name, email: receipt.customer_email };
+    const template = await getReceiptEmailTemplate(receipt, customer);
 
-    const ownerWords = (receipt.owner_name || '').trim().split(/\s+/).filter(Boolean);
-    const ownerFirstTwo = (ownerWords.length >= 2 ? `${ownerWords[0]} ${ownerWords[1]}` : (ownerWords[0] || 'Owner')).replace(/[\\/:*?"<>|]/g, '');
-    const pDate = receipt.payment_date ? new Date(receipt.payment_date) : new Date();
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const year = !isNaN(pDate.getFullYear()) ? pDate.getFullYear() : '2026';
-    const shortMonthStr = !isNaN(pDate.getMonth()) ? monthNames[pDate.getMonth()] : 'Nov';
-    const safeNum = String(receipt.receipt_number || receipt.id).replace(/[^a-zA-Z0-9_-]/g, '_');
-    const fileName = `${safeNum}_${ownerFirstTwo}_${shortMonthStr}_${year}.pdf`;
+    const subject = custom_subject || template.subject;
+    const body = custom_body || template.body;
+    const fileName = template.filename;
 
     const attachments = [
       {
@@ -867,7 +984,7 @@ export const sendReceiptEmail = async (req, res) => {
  */
 export const sendBulkReceiptEmail = async (req, res) => {
   try {
-    const { receipt_ids, recipient_email, custom_subject, custom_body } = req.body;
+    const { receipt_ids, recipient_email, to, cc, custom_subject, subject: bodySubject, custom_body, body: bodyText } = req.body;
 
     if (!receipt_ids || !Array.isArray(receipt_ids) || receipt_ids.length === 0) {
       return res.status(400).json({ success: false, message: 'Please select at least one receipt' });
@@ -900,14 +1017,25 @@ export const sendBulkReceiptEmail = async (req, res) => {
       });
     }
 
-    const email = recipient_email || receipts[0].customer_email;
+    const email = recipient_email || to || receipts[0].customer_email;
     if (!email) {
       return res.status(400).json({ success: false, message: 'Recipient email is required' });
     }
 
     const attachments = [];
     for (const r of receipts) {
-      if (r.pdf_path && fs.existsSync(r.pdf_path)) {
+      let filePath = r.pdf_path;
+      if (!filePath || !fs.existsSync(filePath)) {
+        try {
+          const genResult = await generateReceiptPDF(r.id);
+          filePath = typeof genResult === 'object' && genResult.filePath ? String(genResult.filePath) : String(genResult);
+          await run('UPDATE payments_receipts SET pdf_path = ? WHERE id = ?', [filePath, r.id]);
+        } catch (pdfErr) {
+          console.error(`Error regenerating PDF for receipt ${r.id}:`, pdfErr);
+        }
+      }
+
+      if (filePath && fs.existsSync(filePath)) {
         const ownerWords = (r.owner_name || '').trim().split(/\s+/).filter(Boolean);
         const ownerFirstTwo = (ownerWords.length >= 2 ? `${ownerWords[0]} ${ownerWords[1]}` : (ownerWords[0] || 'Owner')).replace(/[\\/:*?"<>|]/g, '');
         const pDate = r.payment_date ? new Date(r.payment_date) : new Date();
@@ -919,22 +1047,56 @@ export const sendBulkReceiptEmail = async (req, res) => {
 
         attachments.push({
           filename: fileName,
-          path: r.pdf_path,
+          path: filePath,
           contentType: 'application/pdf',
         });
       }
     }
 
     if (attachments.length === 0) {
-      return res.status(400).json({ success: false, message: 'No PDF files found for selected receipts' });
+      return res.status(400).json({ success: false, message: 'No PDF files found or generated for selected receipts' });
     }
 
     const receiptNums = receipts.map((r) => r.receipt_number).join(', ');
-    const subject = custom_subject || `Payment Receipts (${receipts.length}) - Y's Rialto`;
-    const body = custom_body || `Dear ${receipts[0].customer_name},\n\nPlease find attached ${receipts.length} Payment Receipt(s) [${receiptNums}] from Y's Rialto.\n\nThank you for your business.\n\nBest regards,\nY's Rialto Management`;
+    
+    // Determine month from first receipt
+    let bulkMonth = '';
+    if (receipts[0].description) {
+      const match = receipts[0].description.match(/(?:Month of\s+)([A-Za-z]+\s+\d{4})/i);
+      if (match) bulkMonth = match[1];
+    }
+    if (!bulkMonth && receipts[0].payment_date) {
+      const [y, m] = receipts[0].payment_date.split('-');
+      const d = new Date(parseInt(y, 10), parseInt(m, 10) - 1, 1);
+      bulkMonth = d.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    }
+    if (!bulkMonth) {
+      bulkMonth = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    }
+
+    const subjectRow = await get("SELECT value FROM settings WHERE key = 'receipt_email_subject_template'");
+    const bodyRow = await get("SELECT value FROM settings WHERE key = 'receipt_email_body_template'");
+
+    let defaultSub = subjectRow?.value
+      ? subjectRow.value
+          .replace(/{month}/g, bulkMonth)
+          .replace(/{receipt_number}/g, receiptNums)
+          .replace(/{customer_name}/g, receipts[0].customer_name || '')
+      : `Payment Receipts (${receipts.length}) from Y's Rialto`;
+
+    let defaultTxt = bodyRow?.value
+      ? bodyRow.value
+          .replace(/{month}/g, bulkMonth)
+          .replace(/{receipt_number}/g, receiptNums)
+          .replace(/{customer_name}/g, receipts[0].customer_name || '')
+      : `Dear ${receipts[0].customer_name},\n\nPlease find attached ${receipts.length} Payment Receipt(s) [${receiptNums}] from Y's Rialto.\n\nThank you for your business.\n\nBest regards,\nY's Rialto Management`;
+
+    const subject = custom_subject || bodySubject || defaultSub;
+    const body = custom_body || bodyText || defaultTxt;
 
     const result = await sendEmail({
       to: email,
+      cc: cc || undefined,
       subject,
       text: body,
       attachments,

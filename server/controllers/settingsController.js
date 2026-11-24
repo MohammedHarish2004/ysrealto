@@ -28,6 +28,22 @@ Mohammed Yaser Panakkat
 Mobile No: +91 9633404080
 Whats App No (UAE Contact No) : +97150 4000674`;
 
+const DEFAULT_RECEIPT_EMAIL_BODY = `Dear Sir/Madam, 
+
+Greetings of the day.
+
+Please find attached the official Payment Receipt for your reference.
+
+Thank you for your prompt payment for the Month of {month}.
+
+In case of any query on this receipt, please contact rental@ysrialto.com duly mentioning the receipt number.
+
+Thanking you with best regards
+
+Mohammed Yaser Panakkat
+Mobile No: +91 9633404080
+Whats App No (UAE Contact No) : +97150 4000674`;
+
 // Default system settings
 const DEFAULT_SETTINGS = {
   dsc_signer_name: 'MOHAMMED MAAZIN YASER',
@@ -51,6 +67,8 @@ const DEFAULT_SETTINGS = {
   smtp_from_name: "Y's Rialto",
   email_subject_template: "Rental Invoice for {month} from Y's Rialto",
   email_body_template: DEFAULT_EMAIL_BODY,
+  receipt_email_subject_template: "Payment Receipt for {month} from Y's Rialto",
+  receipt_email_body_template: DEFAULT_RECEIPT_EMAIL_BODY,
 };
 
 // GET /api/settings - Get all settings

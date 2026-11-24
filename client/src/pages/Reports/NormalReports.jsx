@@ -344,9 +344,9 @@ export const NormalReports = () => {
       {/* Filter Bar */}
       <Card>
         <CardBody className="p-4">
-          <div className="flex flex-wrap items-end gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-[1.2fr_1fr_1fr_1fr_minmax(260px,1.8fr)_0.9fr_auto] gap-3 items-end text-xs">
             {/* Search */}
-            <div className="flex-1 min-w-[200px]">
+            <div className="w-full">
               <label className="block text-[11px] font-semibold text-slate-500 mb-1">Search</label>
               <div className="relative">
                 <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
@@ -361,7 +361,7 @@ export const NormalReports = () => {
             </div>
 
             {/* Tenant Filter */}
-            <div className="w-44">
+            <div className="w-full">
               <label className="block text-[11px] font-semibold text-slate-500 mb-1">Tenant</label>
               <select
                 value={customerFilter}
@@ -378,7 +378,7 @@ export const NormalReports = () => {
             </div>
 
             {/* Co-Owner Filter */}
-            <div className="w-40">
+            <div className="w-full">
               <label className="block text-[11px] font-semibold text-slate-500 mb-1">Co-Owner</label>
               <select
                 value={ownerFilter}
@@ -395,7 +395,7 @@ export const NormalReports = () => {
             </div>
 
             {/* Tax Year Filter */}
-            <div className="w-48">
+            <div className="w-full">
               <TaxYearFilter
                 value={taxYearFilterVal}
                 onChange={(val) => {
@@ -407,9 +407,9 @@ export const NormalReports = () => {
             </div>
 
             {/* Date Range */}
-            <div className="w-60">
+            <div className="w-full">
               <label className="block text-[11px] font-semibold text-slate-500 mb-1">Date Range</label>
-              <div className="flex items-center gap-1.5">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
                 <input
                   type="date"
                   value={dateFrom}
@@ -417,9 +417,9 @@ export const NormalReports = () => {
                     setDateFrom(e.target.value);
                     setTaxYearFilterVal((prev) => ({ ...prev, quarter: '' }));
                   }}
-                  className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  className="w-full min-w-0 px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-blue-600"
                 />
-                <span className="text-slate-400 text-xs shrink-0">-</span>
+                <span className="text-slate-400 text-xs text-center shrink-0">-</span>
                 <input
                   type="date"
                   value={dateTo}
@@ -427,13 +427,13 @@ export const NormalReports = () => {
                     setDateTo(e.target.value);
                     setTaxYearFilterVal((prev) => ({ ...prev, quarter: '' }));
                   }}
-                  className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  className="w-full min-w-0 px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-blue-600"
                 />
               </div>
             </div>
 
             {/* Billing Month */}
-            <div className="w-36">
+            <div className="w-full">
               <label className="block text-[11px] font-semibold text-slate-500 mb-1">Billing Month</label>
               <input
                 type="month"
@@ -444,7 +444,7 @@ export const NormalReports = () => {
             </div>
 
             {/* Reset */}
-            <div className="shrink-0">
+            <div className="w-full sm:w-auto">
               <Button
                 variant="outline"
                 size="sm"
@@ -457,7 +457,7 @@ export const NormalReports = () => {
                   setDateFrom('');
                   setDateTo('');
                 }}
-                className="text-slate-600 hover:text-slate-900 h-[32px] px-3 border-slate-200"
+                className="w-full sm:w-auto whitespace-nowrap text-slate-600 hover:text-slate-900 h-[32px] px-3 border-slate-200"
                 title="Reset all filters"
               >
                 <RotateCcw className="w-3.5 h-3.5 mr-1.5" />

@@ -47,14 +47,19 @@ export const SettingsPage = () => {
 
   // Email template editor & preview
   const [emailBodyTab, setEmailBodyTab] = useState('edit'); // 'edit' | 'preview'
+  const [templateType, setTemplateType] = useState('invoice'); // 'invoice' | 'receipt'
   const [customColor, setCustomColor] = useState('#dc2626');
   const emailTextareaRef = useRef(null);
+  const receiptEmailTextareaRef = useRef(null);
 
   const handleApplyColor = (openTag, closeTag, placeholder = 'Text') => {
+    const isReceipt = templateType === 'receipt';
+    const field = isReceipt ? 'receipt_email_body_template' : 'email_body_template';
+    const textarea = isReceipt ? receiptEmailTextareaRef.current : emailTextareaRef.current;
     insertTagInTextarea(
-      emailTextareaRef.current,
-      settings.email_body_template || '',
-      (val) => handleChange('email_body_template', val),
+      textarea,
+      settings[field] || '',
+      (val) => handleChange(field, val),
       openTag,
       closeTag,
       placeholder
@@ -97,6 +102,22 @@ In case of any query on this invoice, Please contact rental@ysrialto.com duly me
 Kind Reminder: As I am a Non-Resident Indian (NRI), I am required by the Indian Income Tax Act to receive rent payments after the deduction of Tax Deducted at Source (TDS). The current TDS rate for rent paid to an NRI is 31.2%.
 
 Please arrange to pay the monthly rent after deducting this TDS amount. You are responsible for depositing the deducted amount with the Indian government and providing me with the TDS certificate on a quarterly basis.
+
+Thanking you with best regards
+
+Mohammed Yaser Panakkat
+Mobile No: +91 9633404080
+Whats App No (UAE Contact No) : +97150 4000674`,
+    receipt_email_subject_template: "Payment Receipt for {month} from Y's Rialto",
+    receipt_email_body_template: `Dear Sir/Madam, 
+
+Greetings of the day.
+
+Please find attached the official Payment Receipt for your reference.
+
+Thank you for your prompt payment for the Month of {month}.
+
+In case of any query on this receipt, please contact rental@ysrialto.com duly mentioning the receipt number.
 
 Thanking you with best regards
 
@@ -254,7 +275,7 @@ Whats App No (UAE Contact No) : +97150 4000674`,
   };
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-6 ">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -680,21 +701,66 @@ Whats App No (UAE Contact No) : +97150 4000674`,
               <Card>
                 <CardHeader
                   title="Email Template Customization"
-                  subtitle="Configure default subject line and body text for invoice dispatches"
+                  subtitle={
+                    templateType === 'invoice'
+                      ? 'Configure default subject line and body text for invoice dispatches'
+                      : 'Configure default subject line and body text for payment receipt dispatches'
+                  }
                 />
                 <CardBody className="space-y-4 text-xs">
+                  {/* Template Sub-Tab Toggle */}
+                  <div className="flex items-center gap-2 p-1 bg-slate-100 rounded-lg w-fit border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setTemplateType('invoice')}
+                      className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
+                        templateType === 'invoice'
+                          ? 'bg-white text-blue-700 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <FileText className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Invoice Template</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTemplateType('receipt')}
+                      className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
+                        templateType === 'receipt'
+                          ? 'bg-white text-emerald-700 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Receipt className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Receipt Template</span>
+                    </button>
+                  </div>
+
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="block font-semibold text-slate-700">
-                        Default Email Subject Template
+                        {templateType === 'invoice'
+                          ? 'Default Invoice Subject Template'
+                          : 'Default Receipt Subject Template'}
                       </label>
-                      <span className="text-[10px] text-slate-400">Available: {'{month}'}, {'{invoice_number}'}</span>
+                      <span className="text-[10px] text-slate-400">
+                        Available: {templateType === 'invoice' ? '{month}, {invoice_number}, {customer_name}' : '{month}, {receipt_number}, {customer_name}, {payment_date}, {amount}'}
+                      </span>
                     </div>
                     <input
                       type="text"
-                      value={settings.email_subject_template}
-                      onChange={(e) => handleChange('email_subject_template', e.target.value)}
-                      placeholder="Rental Invoice for {month} from Y's Rialto"
+                      value={templateType === 'invoice' ? (settings.email_subject_template || '') : (settings.receipt_email_subject_template || '')}
+                      onChange={(e) =>
+                        handleChange(
+                          templateType === 'invoice' ? 'email_subject_template' : 'receipt_email_subject_template',
+                          e.target.value
+                        )
+                      }
+                      placeholder={
+                        templateType === 'invoice'
+                          ? "Rental Invoice for {month} from Y's Rialto"
+                          : "Payment Receipt for {month} from Y's Rialto"
+                      }
                       className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-medium text-slate-800"
                     />
                   </div>
@@ -703,7 +769,9 @@ Whats App No (UAE Contact No) : +97150 4000674`,
                     <div className="flex items-center justify-between mb-2">
                       <div>
                         <label className="block font-semibold text-slate-700">
-                          Default Email Body Template (NRI TDS & Bank Notice)
+                          {templateType === 'invoice'
+                            ? 'Default Email Body Template (NRI TDS & Bank Notice)'
+                            : 'Default Receipt Body Template (Payment Confirmation)'}
                         </label>
                         <span className="text-[11px] text-slate-500">
                           Select text and click any color to style it. All colors render directly in tenant inboxes.
@@ -715,14 +783,14 @@ Whats App No (UAE Contact No) : +97150 4000674`,
                           onClick={() => setEmailBodyTab('edit')}
                           className={`px-3 py-1 rounded-md font-medium transition-colors ${emailBodyTab === 'edit' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
                         >
-                          ✏️
+                          ✏️ Edit
                         </button>
                         <button
                           type="button"
                           onClick={() => setEmailBodyTab('preview')}
                           className={`px-3 py-1 rounded-md font-medium transition-colors ${emailBodyTab === 'preview' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
                         >
-                          👁️
+                          👁️ Preview
                         </button>
                       </div>
                     </div>
@@ -761,24 +829,6 @@ Whats App No (UAE Contact No) : +97150 4000674`,
                             className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded shadow-2xs transition-colors"
                           >
                             <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span> Green
-                          </button>
-
-                          <button
-                            type="button"
-                            title="Format in Orange"
-                            onClick={() => handleApplyColor('[orange]', '[/orange]', 'Pending Due')}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded shadow-2xs transition-colors"
-                          >
-                            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span> Orange
-                          </button>
-
-                          <button
-                            type="button"
-                            title="Format in Purple"
-                            onClick={() => handleApplyColor('[purple]', '[/purple]', 'Special Note')}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-purple-700 bg-purple-100 hover:bg-purple-200 border border-purple-300 rounded shadow-2xs transition-colors"
-                          >
-                            <span className="w-2.5 h-2.5 rounded-full bg-purple-600 inline-block"></span> Purple
                           </button>
 
                           {/* Custom Color Picker */}
@@ -828,13 +878,23 @@ Whats App No (UAE Contact No) : +97150 4000674`,
                           </div>
                         </div>
 
-                        <textarea
-                          ref={emailTextareaRef}
-                          value={settings.email_body_template}
-                          onChange={(e) => handleChange('email_body_template', e.target.value)}
-                          rows={14}
-                          className="w-full p-3 text-xs border border-slate-200 rounded-b-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-sans leading-relaxed text-slate-800"
-                        />
+                        {templateType === 'invoice' ? (
+                          <textarea
+                            ref={emailTextareaRef}
+                            value={settings.email_body_template || ''}
+                            onChange={(e) => handleChange('email_body_template', e.target.value)}
+                            rows={14}
+                            className="w-full p-3 text-xs border border-slate-200 rounded-b-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-sans leading-relaxed text-slate-800"
+                          />
+                        ) : (
+                          <textarea
+                            ref={receiptEmailTextareaRef}
+                            value={settings.receipt_email_body_template || ''}
+                            onChange={(e) => handleChange('receipt_email_body_template', e.target.value)}
+                            rows={14}
+                            className="w-full p-3 text-xs border border-slate-200 rounded-b-lg focus:outline-none focus:ring-1 focus:ring-blue-600 font-sans leading-relaxed text-slate-800"
+                          />
+                        )}
                       </div>
                     ) : (
                       /* Live Rendered Email Preview in Settings */
@@ -842,7 +902,17 @@ Whats App No (UAE Contact No) : +97150 4000674`,
                         <div className="p-3 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600">
                           <div>
                             <span className="font-semibold text-slate-800">Subject: </span>
-                            {(settings.email_subject_template || "Rental Invoice for {month} from Y's Rialto").replace(/{month}/g, 'November 2026')}
+                            {templateType === 'invoice'
+                              ? (settings.email_subject_template || "Rental Invoice for {month} from Y's Rialto")
+                                  .replace(/{month}/g, 'November 2026')
+                                  .replace(/{invoice_number}/g, '301H')
+                                  .replace(/{customer_name}/g, 'ABC Corp Ltd.')
+                              : (settings.receipt_email_subject_template || "Payment Receipt for {month} from Y's Rialto")
+                                  .replace(/{month}/g, 'November 2026')
+                                  .replace(/{receipt_number}/g, '101H')
+                                  .replace(/{customer_name}/g, 'ABC Corp Ltd.')
+                                  .replace(/{amount}/g, '₹45,000.00')
+                                  .replace(/{payment_date}/g, '2026-11-20')}
                           </div>
                           <span className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-medium">
                             Live Preview
@@ -851,16 +921,40 @@ Whats App No (UAE Contact No) : +97150 4000674`,
                         <div
                           className="p-5 bg-white min-h-[300px] max-h-[450px] overflow-y-auto text-xs leading-relaxed"
                           dangerouslySetInnerHTML={{
-                            __html: parseColorTagsToHtml(settings.email_body_template || '', { previewVariables: true }),
+                            __html: parseColorTagsToHtml(
+                              templateType === 'invoice'
+                                ? (settings.email_body_template || '').replace(/{month}/g, 'November 2026')
+                                : (settings.receipt_email_body_template || '')
+                                    .replace(/{month}/g, 'November 2026')
+                                    .replace(/{receipt_number}/g, '101H')
+                                    .replace(/{customer_name}/g, 'ABC Corp Ltd.')
+                                    .replace(/{amount}/g, '₹45,000.00')
+                                    .replace(/{payment_date}/g, '2026-11-20'),
+                              { previewVariables: true }
+                            ),
                           }}
                         />
                       </div>
                     )}
                   </div>
 
-                  <div className="p-3 bg-blue-50/60 rounded-lg border border-blue-200/80 text-[11px] text-blue-900 leading-relaxed">
-                    <span className="font-semibold block mb-0.5">Custom Formatting Guide</span>
-                    Highlight any text in the editor and click <span className="font-bold text-red-600">[Red]</span>, <span className="font-bold text-blue-600">[Blue]</span>, <span className="font-bold text-emerald-600">[Green]</span>, or use the color picker to format text in any color. Tags like <code className="bg-white/80 px-1 py-0.5 rounded border border-blue-200 font-mono">[red]Kind Reminder:...[/red]</code> or <code className="bg-white/80 px-1 py-0.5 rounded border border-blue-200 font-mono">[color=#ff0000]...[/color]</code> will display beautifully in your recipients' inboxes.
+                  <div className="p-3 bg-blue-50/60 rounded-lg border border-blue-200/80 text-[11px] text-blue-900 leading-relaxed space-y-1">
+                    <span className="font-semibold block mb-0.5">Template & Formatting Guide</span>
+                    <div>
+                      Highlight any text in the editor and click <span className="font-bold text-red-600">[Red]</span>, <span className="font-bold text-blue-600">[Blue]</span>, <span className="font-bold text-emerald-600">[Green]</span>, or use the color picker to format text in any color.
+                    </div>
+                    <div className="text-[10px] text-blue-700 pt-0.5">
+                      Available placeholders:
+                      <code className="bg-white/80 px-1 py-0.2 rounded border border-blue-200 font-mono ml-1">{'{month}'}</code>, 
+                      <code className="bg-white/80 px-1 py-0.2 rounded border border-blue-200 font-mono ml-1">{templateType === 'invoice' ? '{invoice_number}' : '{receipt_number}'}</code>, 
+                      <code className="bg-white/80 px-1 py-0.2 rounded border border-blue-200 font-mono ml-1">{'{customer_name}'}</code>
+                      {templateType === 'receipt' && (
+                        <>
+                          , <code className="bg-white/80 px-1 py-0.2 rounded border border-blue-200 font-mono ml-1">{'{payment_date}'}</code>, 
+                          <code className="bg-white/80 px-1 py-0.2 rounded border border-blue-200 font-mono ml-1">{'{amount}'}</code>
+                        </>
+                      )}.
+                    </div>
                   </div>
                 </CardBody>
               </Card>

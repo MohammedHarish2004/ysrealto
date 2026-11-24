@@ -11,6 +11,7 @@ import {
   linkInvoice,
   getAllCredits,
   getCustomerCredits,
+  getReceiptEmailPreview,
 } from '../controllers/receiptController.js';
 
 const router = express.Router();
@@ -20,6 +21,7 @@ router.get('/credits/customer/:customerId', getCustomerCredits);
 router.get('/', getAll);
 router.post('/', create);
 router.get('/:id', getById);
+router.get('/:id/email-preview', getReceiptEmailPreview);
 router.put('/:id', updateReceipt);
 router.get('/:id/pdf', downloadPdf);
 router.put('/:id/link-invoice', linkInvoice);

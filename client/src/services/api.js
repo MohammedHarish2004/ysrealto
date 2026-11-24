@@ -245,6 +245,7 @@ export const receiptService = {
   update: (id, data) => api.put(`/receipts/${id}`, data),
   linkInvoice: (id, data) => api.put(`/receipts/${id}/link-invoice`, data),
   delete: (id) => api.delete(`/receipts/${id}`),
+  getEmailPreview: (id) => api.get(`/receipts/${id}/email-preview`),
   sendEmail: (id, data = {}) => api.post(`/receipts/${id}/send-email`, data),
   bulkSendEmail: (data) => api.post('/receipts/bulk-email', data),
   getPDFUrl: (id) => {
