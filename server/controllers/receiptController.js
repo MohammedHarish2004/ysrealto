@@ -225,7 +225,7 @@ export const syncInvoicePaymentState = async (invoiceId) => {
   const isTdsPaid = totalTdsRecorded >= invoiceTds && invoiceTds > 0;
 
   let newStatus = 'pending';
-  if (isRentPaid && isTdsPaid) {
+  if (isRentPaid || newRentOutstanding === 0) {
     newStatus = 'paid';
   } else if (accumulatedCash > 0 || totalTdsRecorded > 0 || (invoice.tds_refunded_paise || 0) > 0) {
     newStatus = 'partial';

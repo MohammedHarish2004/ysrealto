@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Users,
   Building2,
@@ -30,6 +31,7 @@ export const Dashboard = ({ isRefreshing, setIsRefreshing }) => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [scheduleTab, setScheduleTab] = useState('overdue');
   const toast = useToast();
 
   const fetchDashboardData = useCallback(async (isManualRefresh = false) => {
@@ -102,6 +104,7 @@ export const Dashboard = ({ isRefreshing, setIsRefreshing }) => {
     recentInvoices = [],
     recentPayments = [],
     upcomingDueDates = [],
+    overdueInvoicesList = [],
     monthlySummary = [],
   } = sections;
 
@@ -222,30 +225,34 @@ export const Dashboard = ({ isRefreshing, setIsRefreshing }) => {
           />
 
           {/* 8. Pending Invoices */}
-          <StatCard
-            title="Pending Invoices"
-            value={pendingInvoices}
-            subtitle="Awaiting payment or balance"
-            icon={AlertTriangle}
-            variant="amber"
-            badge={<Badge variant="pending" size="sm">Pending</Badge>}
-          />
+          <Link to="/invoices?rent_status=not_paid" className="block hover:opacity-95 transition-opacity">
+            <StatCard
+              title="Pending Invoices"
+              value={pendingInvoices}
+              subtitle="Awaiting payment or balance"
+              icon={AlertTriangle}
+              variant="amber"
+              badge={<Badge variant="pending" size="sm">Pending</Badge>}
+            />
+          </Link>
 
           {/* 9. Overdue Invoices */}
-          <StatCard
-            title="Overdue Invoices"
-            value={overdueInvoices}
-            subtitle={overdueInvoices > 0 ? 'Requires immediate action' : 'No overdue invoices'}
-            icon={AlertOctagon}
-            variant="rose"
-            badge={
-              overdueInvoices > 0 ? (
-                <Badge variant="overdue" size="sm" dot>Overdue</Badge>
-              ) : (
-                <Badge variant="success" size="sm">Healthy</Badge>
-              )
-            }
-          />
+          <Link to="/invoices?rent_status=overdue" className="block hover:opacity-95 transition-opacity">
+            <StatCard
+              title="Overdue Invoices"
+              value={overdueInvoices}
+              subtitle={overdueInvoices > 0 ? 'Requires immediate action' : 'No overdue invoices'}
+              icon={AlertOctagon}
+              variant="rose"
+              badge={
+                overdueInvoices > 0 ? (
+                  <Badge variant="overdue" size="sm" dot>Overdue</Badge>
+                ) : (
+                  <Badge variant="success" size="sm">Healthy</Badge>
+                )
+              }
+            />
+          </Link>
         </div>
       </div>
 
@@ -298,8 +305,8 @@ export const Dashboard = ({ isRefreshing, setIsRefreshing }) => {
                           {formatINR(inv.total_amount_paise)}
                         </td>
                         <td className="px-5 py-3.5 text-center">
-                          <Badge variant={inv.status} size="sm" dot>
-                            {inv.status}
+                          <Badge variant={inv.outstanding_amount_paise === 0 ? 'paid' : inv.status} size="sm" dot>
+                            {inv.outstanding_amount_paise === 0 ? 'paid' : inv.status}
                           </Badge>
                         </td>
                       </tr>
@@ -370,34 +377,139 @@ export const Dashboard = ({ isRefreshing, setIsRefreshing }) => {
           </CardBody>
         </Card>
 
-        {/* Section 3: Upcoming Due Dates */}
+        {/* Section 3: Due Dates & Overdue Collection */}
         <Card>
           <CardHeader
-            title="Upcoming Due Dates"
-            subtitle="Outstanding invoices scheduled for upcoming settlement"
+            title={scheduleTab === 'overdue' ? 'Overdue Invoices' : 'Upcoming Due Dates'}
+            subtitle={
+              scheduleTab === 'overdue'
+                ? 'Unpaid invoices past due date requiring immediate collection'
+                : 'Outstanding invoices scheduled for upcoming settlement'
+            }
+            action={
+              <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-xs">
+                <button
+                  type="button"
+                  onClick={() => setScheduleTab('overdue')}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-all flex items-center gap-1.5 ${
+                    scheduleTab === 'overdue'
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <AlertOctagon className="w-3.5 h-3.5" />
+                  <span>Overdue</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                      scheduleTab === 'overdue' ? 'bg-white/25 text-white' : 'bg-rose-100 text-rose-700'
+                    }`}
+                  >
+                    {overdueInvoices}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setScheduleTab('upcoming')}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-all flex items-center gap-1.5 ${
+                    scheduleTab === 'upcoming'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Upcoming</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                      scheduleTab === 'upcoming' ? 'bg-white/25 text-white' : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {upcomingDueDates.length}
+                  </span>
+                </button>
+              </div>
+            }
           />
           <CardBody className="p-0">
-            {upcomingDueDates.length === 0 ? (
-              <EmptyState
-                icon={Clock}
-                title="No pending due dates"
-                description="All invoices are settled or no upcoming deadlines currently require attention."
-              />
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {upcomingDueDates.map((item) => (
-                  <div key={item.id} className="p-4 flex items-center justify-between hover:bg-slate-50/80 transition">
-                    <div>
-                      <p className="text-xs font-semibold text-slate-900">{item.customer_name}</p>
-                      <p className="text-[11px] text-slate-500">Invoice: {item.invoice_number} • Owner: {item.owner_name}</p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs font-bold text-slate-900">{formatINR(item.outstanding_amount_paise)}</p>
-                      <p className="text-[11px] text-amber-600 font-medium">Due: {formatDate(item.due_date)}</p>
-                    </div>
+            {scheduleTab === 'overdue' ? (
+              overdueInvoicesList.length === 0 ? (
+                <EmptyState
+                  icon={CheckCircle2}
+                  title="No overdue invoices"
+                  description="All customer invoices are settled or within their payment terms."
+                />
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {overdueInvoicesList.map((item) => {
+                    const dueDateObj = item.due_date ? new Date(item.due_date) : null;
+                    let overdueDays = 0;
+                    if (dueDateObj) {
+                      const diffTime = new Date().getTime() - dueDateObj.getTime();
+                      overdueDays = Math.max(1, Math.round(diffTime / (1000 * 60 * 60 * 24)));
+                    }
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-4 flex items-center justify-between hover:bg-rose-50/30 transition"
+                      >
+                        <div>
+                          <p className="text-xs font-semibold text-slate-900">{item.customer_name}</p>
+                          <p className="text-[11px] text-slate-500">
+                            Invoice: <span className="font-bold text-slate-700">{item.invoice_number}</span> • Owner: {item.owner_name}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-xs font-bold text-rose-600">
+                            {formatINR(item.outstanding_amount_paise)}
+                          </p>
+                          <span className="inline-flex items-center text-[10px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
+                            Overdue {overdueDays} day{overdueDays > 1 ? 's' : ''} ({formatDate(item.due_date)})
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div className="p-3 bg-slate-50/80 text-center border-t border-slate-100">
+                    <Link
+                      to="/invoices?rent_status=overdue"
+                      className="text-xs font-semibold text-blue-600 hover:text-blue-800 inline-flex items-center gap-1"
+                    >
+                      View all {overdueInvoices} overdue invoices in Invoices List
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
                   </div>
-                ))}
-              </div>
+                </div>
+              )
+            ) : (
+              upcomingDueDates.length === 0 ? (
+                <EmptyState
+                  icon={Clock}
+                  title="No upcoming due dates"
+                  description="All current invoices are settled or overdue. Future billing cycles will appear here."
+                />
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {upcomingDueDates.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-4 flex items-center justify-between hover:bg-slate-50/80 transition"
+                    >
+                      <div>
+                        <p className="text-xs font-semibold text-slate-900">{item.customer_name}</p>
+                        <p className="text-[11px] text-slate-500">
+                          Invoice: <span className="font-bold text-slate-700">{item.invoice_number}</span> • Owner: {item.owner_name}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xs font-bold text-slate-900">
+                          {formatINR(item.outstanding_amount_paise)}
+                        </p>
+                        <p className="text-[11px] text-blue-600 font-medium">Due: {formatDate(item.due_date)}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
             )}
           </CardBody>
         </Card>

@@ -219,11 +219,18 @@ export const getInvoices = async (req, res) => {
 
     const todayStr = new Date().toISOString().split('T')[0];
 
+    // Mark invoices with 0 outstanding balance as paid
+    await run(
+      `UPDATE invoices 
+       SET status = 'paid', updated_at = CURRENT_TIMESTAMP 
+       WHERE status != 'paid' AND status != 'cancelled' AND outstanding_amount_paise = 0 AND paid_amount_paise > 0`
+    );
+
     // Automatically synchronize overdue status for all unpaid invoices whose due_date has passed
     await run(
       `UPDATE invoices 
        SET status = 'overdue', updated_at = CURRENT_TIMESTAMP 
-       WHERE status = 'pending' AND due_date < ? AND (outstanding_amount_paise > 0 OR total_amount_paise > 0)`,
+       WHERE status IN ('pending', 'partial') AND due_date < ? AND outstanding_amount_paise > 0`,
       [todayStr]
     );
 

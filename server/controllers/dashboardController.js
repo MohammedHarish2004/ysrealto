@@ -1,9 +1,33 @@
-import { get, all } from '../database/db.js';
+import { get, all, run } from '../database/db.js';
 
 export const getDashboardStats = async (req, res) => {
   try {
     const today = new Date().toISOString().split('T')[0];
     const currentMonth = today.substring(0, 7); // 'YYYY-MM'
+
+    // Synchronize invoice statuses in database so all dashboard values are 100% accurate:
+    // 1. Invoices with 0 outstanding balance and paid amount > 0 are marked as 'paid'
+    await run(
+      `UPDATE invoices 
+       SET status = 'paid', updated_at = CURRENT_TIMESTAMP 
+       WHERE status != 'paid' AND status != 'cancelled' AND outstanding_amount_paise = 0 AND paid_amount_paise > 0`
+    );
+
+    // 2. Invoices with outstanding balance > 0 whose due date has passed are marked as 'overdue'
+    await run(
+      `UPDATE invoices 
+       SET status = 'overdue', updated_at = CURRENT_TIMESTAMP 
+       WHERE status != 'overdue' AND status != 'cancelled' AND due_date < ? AND outstanding_amount_paise > 0`,
+      [today]
+    );
+
+    // 3. Invoices with due date on or after today and 0 paid amount are marked as 'pending'
+    await run(
+      `UPDATE invoices 
+       SET status = 'pending', updated_at = CURRENT_TIMESTAMP 
+       WHERE status = 'overdue' AND due_date >= ? AND paid_amount_paise = 0`,
+      [today]
+    );
 
     // 1. Total Owners
     const ownersResult = await get('SELECT COUNT(*) as count, SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) as active_count FROM owners');
@@ -17,7 +41,7 @@ export const getDashboardStats = async (req, res) => {
 
     // 3. Total Invoices This Month
     const thisMonthInvoicesResult = await get(
-      'SELECT COUNT(*) as count, COALESCE(SUM(total_amount_paise), 0) as amount_paise FROM invoices WHERE billing_month = ?',
+      'SELECT COUNT(*) as count, COALESCE(SUM(total_amount_paise), 0) as amount_paise FROM invoices WHERE billing_month = ? AND status != "cancelled"',
       [currentMonth]
     );
     const totalInvoicesThisMonth = thisMonthInvoicesResult?.count || 0;
@@ -54,24 +78,24 @@ export const getDashboardStats = async (req, res) => {
     const totalTdsPaise = tdsStatsResult?.total_tds_paise || 0;
     const totalTdsOutstandingPaise = tdsStatsResult?.outstanding_tds_paise || 0;
 
-    // 8. Net Cash Receivable into Bank (Gross Outstanding - Outstanding TDS)
-    const netCashReceivablePaise = Math.max(0, totalOutstandingPaise - totalTdsOutstandingPaise);
+    // 8. Net Cash Receivable into Bank (invoices.outstanding_amount_paise is already net rent due into bank)
+    const netCashReceivablePaise = totalOutstandingPaise;
 
-    // 8. Pending Invoices (any unpaid invoice awaiting payment whose due date hasn't passed)
+    // 9. Pending Invoices (any unpaid invoice awaiting payment whose due date hasn't passed)
     const pendingResult = await get(
       `SELECT COUNT(*) as count FROM invoices 
-       WHERE status NOT IN ('paid', 'cancelled') 
-         AND (outstanding_amount_paise > 0 OR paid_amount_paise < total_amount_paise)
+       WHERE status != 'cancelled' 
+         AND outstanding_amount_paise > 0
          AND (due_date IS NULL OR due_date >= ?)`,
       [today]
     );
     const pendingInvoices = pendingResult?.count || 0;
 
-    // 9. Overdue Invoices (any unpaid invoice whose due_date < today)
+    // 10. Overdue Invoices (any unpaid invoice with remaining balance whose due_date < today)
     const overdueResult = await get(
       `SELECT COUNT(*) as count FROM invoices 
-       WHERE status NOT IN ('paid', 'cancelled') 
-         AND (outstanding_amount_paise > 0 OR paid_amount_paise < total_amount_paise)
+       WHERE status != 'cancelled' 
+         AND outstanding_amount_paise > 0
          AND due_date IS NOT NULL AND due_date < ?`,
       [today]
     );
@@ -104,17 +128,34 @@ export const getDashboardStats = async (req, res) => {
        LIMIT 5`
     );
 
-    // Upcoming Due Dates (pending / partially paid invoices ordered by due_date ASC, limit 5)
+    // Upcoming Due Dates (strictly invoices whose due_date >= today with balance > 0, limit 5)
     const upcomingDueDates = await all(
       `SELECT i.id, i.invoice_number, i.due_date, i.total_amount_paise,
               i.outstanding_amount_paise, i.status, c.company_name as customer_name, o.name as owner_name
        FROM invoices i
        LEFT JOIN customers c ON i.customer_id = c.id
        LEFT JOIN owners o ON i.owner_id = o.id
-       WHERE i.status NOT IN ("paid", "cancelled")
-         AND (i.outstanding_amount_paise > 0 OR i.paid_amount_paise < i.total_amount_paise)
+       WHERE i.status != "cancelled"
+         AND i.outstanding_amount_paise > 0
+         AND i.due_date >= ?
        ORDER BY i.due_date ASC
-       LIMIT 5`
+       LIMIT 5`,
+      [today]
+    );
+
+    // Overdue Invoices List (unpaid invoices whose due_date < today, ordered oldest first, limit 5)
+    const overdueInvoicesList = await all(
+      `SELECT i.id, i.invoice_number, i.due_date, i.total_amount_paise,
+              i.outstanding_amount_paise, i.status, c.company_name as customer_name, o.name as owner_name
+       FROM invoices i
+       LEFT JOIN customers c ON i.customer_id = c.id
+       LEFT JOIN owners o ON i.owner_id = o.id
+       WHERE i.status != "cancelled"
+         AND i.outstanding_amount_paise > 0
+         AND i.due_date < ?
+       ORDER BY i.due_date ASC
+       LIMIT 5`,
+      [today]
     );
 
     // Monthly Invoice Summary (grouped by billing month, last 6 months)
@@ -155,6 +196,7 @@ export const getDashboardStats = async (req, res) => {
           recentInvoices,
           recentPayments,
           upcomingDueDates,
+          overdueInvoicesList,
           monthlySummary,
         },
         meta: {
