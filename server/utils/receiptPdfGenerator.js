@@ -126,9 +126,9 @@ export const generateReceiptPDF = async (receiptData) => {
       }
 
       // Owner info (right aligned)
-      const ownerRightX = pageLeft + 220;
-      const ownerWidth = 295;
-      doc.fontSize(9.5).font(fontBold).fillColor(primaryDark).text(owner.name || 'Owner', ownerRightX, headerY, { width: ownerWidth, align: 'right' });
+      const ownerRightX = pageLeft + 200;
+      const ownerWidth = 315;
+      doc.fontSize(11).font(fontBold).fillColor(primaryDark).text(owner.name || 'Owner', ownerRightX, headerY, { width: ownerWidth, align: 'right' });
 
       // Owner address / details
       let ownerAddrText = '';
@@ -142,38 +142,38 @@ export const generateReceiptPDF = async (receiptData) => {
         ownerAddrText = 'Keralam, India';
       }
 
-      doc.fontSize(8.5).font(fontReg).fillColor(textGray).text(ownerAddrText, ownerRightX, headerY + 14, {
+      doc.fontSize(9.5).font(fontReg).fillColor(textGray).text(ownerAddrText, ownerRightX, headerY + 16, {
         width: ownerWidth,
         align: 'right',
-        lineGap: 2,
+        lineGap: 2.5,
       });
 
       // 2. Horizontal Divider
-      const divY = 135;
+      const divY = 145;
       doc.moveTo(pageLeft, divY).lineTo(pageLeft + pageWidth, divY).strokeColor(lightBorder).lineWidth(0.75).stroke();
 
       // 3. Center Title: PAYMENT RECEIPT
-      const titleY = divY + 18;
-      doc.fontSize(8.5).font(fontBold).fillColor('#334155').text('PAYMENT RECEIPT', pageLeft, titleY, {
+      const titleY = divY + 16;
+      doc.fontSize(15).font(fontBold).fillColor('#1e293b').text('PAYMENT RECEIPT', pageLeft, titleY, {
         width: pageWidth,
         align: 'center',
-        characterSpacing: 0.5,
+        characterSpacing: 1,
       });
 
       // 4. Details Section (Split Left & Right)
-      const detailsY = titleY + 30;
+      const detailsY = titleY + 34;
       const leftColWidth = 330;
       const rightColX = pageLeft + leftColWidth + 15;
       const rightColWidth = pageWidth - leftColWidth - 15; // ~170px
 
       // Left Column Details
       let currentY = detailsY;
-      const rowGap = 26;
+      const rowGap = 28;
 
       // Row A: Payment Date
-      doc.fontSize(8.5).font(fontReg).fillColor(textGray).text('Payment Date', pageLeft, currentY);
-      doc.font(fontBold).fillColor(primaryDark).text(formatDate(payment_date), pageLeft + 125, currentY);
-      doc.moveTo(pageLeft + 125, currentY + 12).lineTo(pageLeft + leftColWidth, currentY + 12).strokeColor('#f1f5f9').lineWidth(0.75).stroke();
+      doc.fontSize(9.5).font(fontReg).fillColor(textGray).text('Payment Date', pageLeft, currentY);
+      doc.fontSize(10).font(fontBold).fillColor(primaryDark).text(formatDate(payment_date), pageLeft + 125, currentY);
+      doc.moveTo(pageLeft + 125, currentY + 14).lineTo(pageLeft + leftColWidth, currentY + 14).strokeColor('#f1f5f9').lineWidth(0.75).stroke();
 
       // Row B: Description
       currentY += rowGap;
@@ -219,67 +219,69 @@ export const generateReceiptPDF = async (receiptData) => {
         }
       }
 
-      doc.fontSize(8.5).font(fontReg).fillColor(textGray).text('Description', pageLeft, currentY);
-      doc.font(fontBold).fillColor(primaryDark).text(descText, pageLeft + 125, currentY, { width: leftColWidth - 125 });
-      const descHeight = Math.max(14, doc.heightOfString(descText, { width: leftColWidth - 125 }));
+      doc.fontSize(9.5).font(fontReg).fillColor(textGray).text('Description', pageLeft, currentY);
+      doc.fontSize(10).font(fontBold).fillColor(primaryDark).text(descText, pageLeft + 125, currentY, { width: leftColWidth - 125 });
+      const descHeight = Math.max(16, doc.heightOfString(descText, { width: leftColWidth - 125 }));
       doc.moveTo(pageLeft + 125, currentY + descHeight + 1).lineTo(pageLeft + leftColWidth, currentY + descHeight + 1).strokeColor('#f1f5f9').lineWidth(0.75).stroke();
 
       // Row C: Payment Mode
       currentY += Math.max(rowGap, descHeight + 10);
-      doc.fontSize(8.5).font(fontReg).fillColor(textGray).text('Payment Mode', pageLeft, currentY);
-      doc.font(fontBold).fillColor(primaryDark).text(payment_mode || 'Bank Transfer', pageLeft + 125, currentY);
-      doc.moveTo(pageLeft + 125, currentY + 12).lineTo(pageLeft + leftColWidth, currentY + 12).strokeColor('#f1f5f9').lineWidth(0.75).stroke();
+      doc.fontSize(9.5).font(fontReg).fillColor(textGray).text('Payment Mode', pageLeft, currentY);
+      doc.fontSize(10).font(fontBold).fillColor(primaryDark).text(payment_mode || 'Bank Transfer', pageLeft + 125, currentY);
+      doc.moveTo(pageLeft + 125, currentY + 14).lineTo(pageLeft + leftColWidth, currentY + 14).strokeColor('#f1f5f9').lineWidth(0.75).stroke();
 
       // Row D: Amount in Words
       currentY += rowGap;
       const displayAmountPaise = amount_received_paise > 0 ? amount_received_paise : (total_settlement_paise || 0);
       const wordsText = numberToWordsINR(displayAmountPaise);
-      doc.fontSize(8.5).font(fontReg).fillColor(textGray).text(amount_received_paise === 0 && credit_applied_paise > 0 ? 'Amount Settled In Words' : 'Amount Received In Words', pageLeft, currentY, { width: 120 });
-      doc.font(fontBold).fillColor(primaryDark).text(wordsText, pageLeft + 125, currentY, { width: leftColWidth - 125, lineGap: 1.5 });
-      const wordsHeight = Math.max(14, doc.heightOfString(wordsText, { width: leftColWidth - 125 }));
-      doc.moveTo(pageLeft + 125, currentY + wordsHeight + 1).lineTo(pageLeft + leftColWidth, currentY + wordsHeight + 1).strokeColor('#f1f5f9').lineWidth(0.75).stroke();
+      doc.fontSize(9.5).font(fontReg).fillColor(textGray).text(amount_received_paise === 0 && credit_applied_paise > 0 ? 'Amount Settled In Words' : 'Amount Received In Words', pageLeft, currentY, { width: 120 });
+      doc.fontSize(9.5).font(fontBold).fillColor(primaryDark).text(wordsText, pageLeft + 125, currentY, { width: leftColWidth - 125, lineGap: 2 });
+      const wordsHeight = Math.max(16, doc.heightOfString(wordsText, { width: leftColWidth - 125 }));
+      doc.moveTo(pageLeft + 125, currentY + wordsHeight + 2).lineTo(pageLeft + leftColWidth, currentY + wordsHeight + 2).strokeColor('#f1f5f9').lineWidth(0.75).stroke();
 
       // Right Column: Green Amount Card
-      const cardHeight = 65;
+      const cardHeight = 72;
       const cardY = detailsY;
-      doc.roundedRect(rightColX, cardY, rightColWidth, cardHeight, 4).fillColor(cardGreen).fill();
+      doc.roundedRect(rightColX, cardY, rightColWidth, cardHeight, 6).fillColor(cardGreen).fill();
 
-      doc.fontSize(8.5).font(fontReg).fillColor('#ffffff').text(amount_received_paise === 0 && credit_applied_paise > 0 ? 'Amount Settled' : 'Amount Received', rightColX, cardY + 12, {
+      doc.fontSize(9.5).font(fontReg).fillColor('#ffffff').text(amount_received_paise === 0 && credit_applied_paise > 0 ? 'Amount Settled' : 'Amount Received', rightColX, cardY + 14, {
         width: rightColWidth,
         align: 'center',
       });
 
       const formattedReceived = formatINR(displayAmountPaise);
-      doc.fontSize(16).font(fontBold).fillColor('#ffffff').text(formattedReceived, rightColX, cardY + 28, {
+      doc.fontSize(19).font(fontBold).fillColor('#ffffff').text(formattedReceived, rightColX, cardY + 34, {
         width: rightColWidth,
         align: 'center',
       });
 
       // 5. Received From Section
-      const receivedFromY = Math.max(currentY + wordsHeight + 25, cardY + cardHeight + 25);
-      doc.fontSize(8.5).font(fontBold).fillColor(textGray).text('Received From', pageLeft, receivedFromY);
+      const receivedFromY = Math.max(currentY + wordsHeight + 26, cardY + cardHeight + 26);
+      doc.fontSize(9.5).font(fontBold).fillColor(textGray).text('Received From', pageLeft, receivedFromY);
 
       const custName = customer.company_name || customer.contact_person || customer.customer_name || 'Tenant';
-      doc.fontSize(9.5).font(fontBold).fillColor(primaryDark).text(custName, pageLeft, receivedFromY + 14);
+      doc.fontSize(11.5).font(fontBold).fillColor(primaryDark).text(custName, pageLeft, receivedFromY + 16);
 
       let custAddress = customer.address || '';
       if (!custAddress && customer.city) {
         custAddress = `${customer.city}, ${customer.state || 'Keralam'} ${customer.pincode || ''}`;
       }
+      let custAddrHeight = 0;
       if (custAddress) {
-        doc.fontSize(8.5).font(fontReg).fillColor(primaryDark).text(custAddress, pageLeft, receivedFromY + 27, {
-          width: 300,
-          lineGap: 2,
+        doc.fontSize(9.5).font(fontReg).fillColor(primaryDark).text(custAddress, pageLeft, receivedFromY + 32, {
+          width: 320,
+          lineGap: 2.5,
         });
+        custAddrHeight = doc.heightOfString(custAddress, { width: 320, lineGap: 2.5 });
       }
 
       // 6. "Payment for" Table Section
-      const tableSectionY = receivedFromY + 80;
-      doc.fontSize(11).font(fontBold).fillColor(primaryDark).text('Payment for', pageLeft, tableSectionY);
+      const tableSectionY = Math.max(receivedFromY + 80, receivedFromY + 36 + custAddrHeight + 14);
+      doc.fontSize(12).font(fontBold).fillColor(primaryDark).text('Payment for', pageLeft, tableSectionY);
 
       // Table Header Strip - 5 columns
-      const tableY = tableSectionY + 16;
-      const headerHeight = 20;
+      const tableY = tableSectionY + 18;
+      const headerHeight = 24;
       doc.rect(pageLeft, tableY, pageWidth, headerHeight).fillColor(tableHeaderBg).fill();
       doc.rect(pageLeft, tableY, pageWidth, headerHeight).strokeColor(lightBorder).lineWidth(0.5).stroke();
 
@@ -295,16 +297,16 @@ export const generateReceiptPDF = async (receiptData) => {
       const col4X = col3X + col3W;
       const col5X = col4X + col4W;
 
-      doc.fontSize(7.5).font(fontReg).fillColor(textGray);
-      doc.text(invoice.invoice_number ? 'Invoice Number' : 'Payment Type', col1X, tableY + 6, { width: col1W - 8 });
-      doc.text('Invoice Date', col2X, tableY + 6, { width: col2W });
-      doc.text('Invoice Amount', col3X, tableY + 6, { width: col3W - 8, align: 'right' });
-      doc.text('Withholding Tax', col4X, tableY + 6, { width: col4W - 8, align: 'right' });
-      doc.text('Payment Amount', col5X, tableY + 6, { width: col5W - 8, align: 'right' });
+      doc.fontSize(9).font(fontBold).fillColor(textGray);
+      doc.text(invoice.invoice_number ? 'Invoice Number' : 'Payment Type', col1X, tableY + 7, { width: col1W - 8 });
+      doc.text('Invoice Date', col2X, tableY + 7, { width: col2W });
+      doc.text('Invoice Amount', col3X, tableY + 7, { width: col3W - 8, align: 'right' });
+      doc.text('Withholding Tax', col4X, tableY + 7, { width: col4W - 8, align: 'right' });
+      doc.text('Payment Amount', col5X, tableY + 7, { width: col5W - 8, align: 'right' });
 
       // Table Row
       const rowY = tableY + headerHeight;
-      const rowHeight = 22;
+      const rowHeight = 28;
       doc.rect(pageLeft, rowY, pageWidth, rowHeight).strokeColor(lightBorder).lineWidth(0.5).stroke();
 
       const invNumber = invoice.invoice_number || (reference_number ? `Advance Ref: ${reference_number}` : 'Advance Payment');
@@ -314,21 +316,21 @@ export const generateReceiptPDF = async (receiptData) => {
       const appliedToInv = excess_amount_paise > 0 ? (amount_received_paise - excess_amount_paise) : amount_received_paise;
       const invPaid = formatINR(appliedToInv);
 
-      doc.fontSize(8).font(fontReg).fillColor(primaryDark);
-      doc.text(invNumber, col1X, rowY + 6, { width: col1W - 8 });
-      doc.text(invDate, col2X, rowY + 6, { width: col2W });
-      doc.text(invTotal, col3X, rowY + 6, { width: col3W - 8, align: 'right' });
-      doc.text(invTds, col4X, rowY + 6, { width: col4W - 8, align: 'right' });
-      doc.font(fontBold).text(invPaid, col5X, rowY + 6, { width: col5W - 8, align: 'right' });
+      doc.fontSize(9.5).font(fontReg).fillColor(primaryDark);
+      doc.text(invNumber, col1X, rowY + 8, { width: col1W - 8 });
+      doc.text(invDate, col2X, rowY + 8, { width: col2W });
+      doc.text(invTotal, col3X, rowY + 8, { width: col3W - 8, align: 'right' });
+      doc.text(invTds, col4X, rowY + 8, { width: col4W - 8, align: 'right' });
+      doc.font(fontBold).text(invPaid, col5X, rowY + 8, { width: col5W - 8, align: 'right' });
 
       // If excess payment exists, render excess notice box
       if (excess_amount_paise > 0) {
-        const excessY = rowY + rowHeight + 8;
-        doc.rect(pageLeft, excessY, pageWidth, 24).fillColor('#f0fdf4').strokeColor('#86efac').lineWidth(0.5).fillAndStroke();
-        doc.fontSize(8).font(fontBold).fillColor('#166534').text(
+        const excessY = rowY + rowHeight + 10;
+        doc.rect(pageLeft, excessY, pageWidth, 26).fillColor('#f0fdf4').strokeColor('#86efac').lineWidth(0.5).fillAndStroke();
+        doc.fontSize(9).font(fontBold).fillColor('#166534').text(
           `Credit Recorded: ${formatINR(excess_amount_paise)} excess amount credited to tenant account`,
           pageLeft + 10,
-          excessY + 7,
+          excessY + 8,
           { width: pageWidth - 20 }
         );
       }

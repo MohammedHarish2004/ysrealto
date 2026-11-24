@@ -484,8 +484,8 @@ export const ReceiptsList = () => {
       {activeTab === 'bank' && (
         <Card>
           <CardBody className="p-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
-              <div>
+            <div className="flex flex-wrap items-end gap-3 text-xs">
+              <div className="flex-1 min-w-[200px]">
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Search Bank Receipts</label>
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
@@ -499,7 +499,7 @@ export const ReceiptsList = () => {
                 </div>
               </div>
 
-              <div>
+              <div className="w-44">
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Tenant</label>
                 <select
                   value={bankCustomerFilter}
@@ -515,7 +515,7 @@ export const ReceiptsList = () => {
                 </select>
               </div>
 
-              <div>
+              <div className="w-40">
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Co-Owner</label>
                 <select
                   value={bankOwnerFilter}
@@ -531,7 +531,7 @@ export const ReceiptsList = () => {
                 </select>
               </div>
 
-              <div>
+              <div className="w-48">
                 <TaxYearFilter
                   value={bankTaxYearFilter}
                   onChange={(val) => {
@@ -542,9 +542,9 @@ export const ReceiptsList = () => {
                 />
               </div>
 
-              <div>
+              <div className="w-60">
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Date Range</label>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   <input
                     type="date"
                     value={bankDateFrom}
@@ -552,9 +552,9 @@ export const ReceiptsList = () => {
                       setBankDateFrom(e.target.value);
                       setBankTaxYearFilter((prev) => ({ ...prev, quarter: '' }));
                     }}
-                    className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-600"
+                    className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-blue-600"
                   />
-                  <span className="text-slate-400 text-xs">-</span>
+                  <span className="text-slate-400 text-xs shrink-0">-</span>
                   <input
                     type="date"
                     value={bankDateTo}
@@ -562,12 +562,12 @@ export const ReceiptsList = () => {
                       setBankDateTo(e.target.value);
                       setBankTaxYearFilter((prev) => ({ ...prev, quarter: '' }));
                     }}
-                    className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-600"
+                    className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-blue-600"
                   />
                 </div>
               </div>
 
-              <div className="flex items-end">
+              <div className="shrink-0">
                 <Button
                   variant="ghost"
                   size="sm"
@@ -579,7 +579,7 @@ export const ReceiptsList = () => {
                     setBankDateTo('');
                     setBankTaxYearFilter({ year: 2026, quarter: '' });
                   }}
-                  className="w-full text-slate-500 hover:text-slate-700"
+                  className="text-slate-500 hover:text-slate-700 h-[32px] px-3"
                 >
                   Reset Filters
                 </Button>
@@ -593,8 +593,8 @@ export const ReceiptsList = () => {
       {activeTab === 'credit' && (
         <Card>
           <CardBody className="p-4 bg-purple-50/20">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
-              <div>
+            <div className="flex flex-wrap items-end gap-3 text-xs">
+              <div className="flex-1 min-w-[200px]">
                 <label className="block text-[11px] font-semibold text-purple-900 mb-1">Search Credit Notes</label>
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-purple-400" />
@@ -608,7 +608,7 @@ export const ReceiptsList = () => {
                 </div>
               </div>
 
-              <div>
+              <div className="w-44">
                 <label className="block text-[11px] font-semibold text-purple-900 mb-1">Tenant</label>
                 <select
                   value={creditCustomerFilter}
@@ -624,7 +624,7 @@ export const ReceiptsList = () => {
                 </select>
               </div>
 
-              <div>
+              <div className="w-40">
                 <label className="block text-[11px] font-semibold text-purple-900 mb-1">Co-Owner</label>
                 <select
                   value={creditOwnerFilter}
@@ -640,7 +640,7 @@ export const ReceiptsList = () => {
                 </select>
               </div>
 
-              <div>
+              <div className="w-48">
                 <TaxYearFilter
                   value={creditTaxYearFilter}
                   onChange={(val) => {
@@ -651,9 +651,9 @@ export const ReceiptsList = () => {
                 />
               </div>
 
-              <div>
+              <div className="w-60">
                 <label className="block text-[11px] font-semibold text-purple-900 mb-1">Date Range</label>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   <input
                     type="date"
                     value={creditDateFrom}
@@ -661,9 +661,9 @@ export const ReceiptsList = () => {
                       setCreditDateFrom(e.target.value);
                       setCreditTaxYearFilter((prev) => ({ ...prev, quarter: '' }));
                     }}
-                    className="w-full px-2 py-1.5 border border-purple-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-1 focus:ring-purple-600"
+                    className="w-full px-2 py-1.5 border border-purple-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-1 focus:ring-purple-600"
                   />
-                  <span className="text-purple-400 text-xs">-</span>
+                  <span className="text-purple-400 text-xs shrink-0">-</span>
                   <input
                     type="date"
                     value={creditDateTo}
@@ -671,12 +671,12 @@ export const ReceiptsList = () => {
                       setCreditDateTo(e.target.value);
                       setCreditTaxYearFilter((prev) => ({ ...prev, quarter: '' }));
                     }}
-                    className="w-full px-2 py-1.5 border border-purple-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-1 focus:ring-purple-600"
+                    className="w-full px-2 py-1.5 border border-purple-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-1 focus:ring-purple-600"
                   />
                 </div>
               </div>
 
-              <div className="flex items-end">
+              <div className="shrink-0">
                 <Button
                   variant="ghost"
                   size="sm"
@@ -688,7 +688,7 @@ export const ReceiptsList = () => {
                     setCreditDateTo('');
                     setCreditTaxYearFilter({ year: 2026, quarter: '' });
                   }}
-                  className="w-full text-purple-700 hover:text-purple-950 hover:bg-purple-100/50"
+                  className="text-purple-700 hover:text-purple-950 hover:bg-purple-100/50 h-[32px] px-3"
                 >
                   Reset Filters
                 </Button>

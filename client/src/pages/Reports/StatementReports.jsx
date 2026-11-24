@@ -419,9 +419,9 @@ export const StatementReports = () => {
       {/* Filter Bar */}
       <Card>
         <CardBody className="p-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="flex flex-wrap items-end gap-3 text-xs">
             {/* Search */}
-            <div>
+            <div className="flex-1 min-w-[200px]">
               <label className="block text-[11px] font-semibold text-slate-500 mb-1">Search</label>
               <div className="relative">
                 <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
@@ -436,7 +436,7 @@ export const StatementReports = () => {
             </div>
 
             {/* Tenant Filter */}
-            <div>
+            <div className="w-44">
               <label className="block text-[11px] font-semibold text-slate-500 mb-1">Tenant</label>
               <select
                 value={customerFilter}
@@ -453,7 +453,7 @@ export const StatementReports = () => {
             </div>
 
             {/* Co-Owner Filter */}
-            <div>
+            <div className="w-40">
               <label className="block text-[11px] font-semibold text-slate-500 mb-1">Co-Owner</label>
               <select
                 value={ownerFilter}
@@ -470,7 +470,7 @@ export const StatementReports = () => {
             </div>
 
             {/* Tax Year Filter */}
-            <div>
+            <div className="w-48">
               <TaxYearFilter
                 value={taxYearFilterVal}
                 onChange={(val) => {
@@ -481,10 +481,10 @@ export const StatementReports = () => {
               />
             </div>
 
-            {/* Date Range (spans 1 col on mobile, 2 cols on desktop for spacious layout) */}
-            <div className="sm:col-span-2">
+            {/* Date Range */}
+            <div className="w-60">
               <label className="block text-[11px] font-semibold text-slate-500 mb-1">Date Range</label>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <input
                   type="date"
                   value={dateFrom}
@@ -492,7 +492,7 @@ export const StatementReports = () => {
                     setDateFrom(e.target.value);
                     setTaxYearFilterVal((prev) => ({ ...prev, quarter: '' }));
                   }}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-purple-600"
+                  className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-purple-600"
                 />
                 <span className="text-slate-400 text-xs shrink-0">-</span>
                 <input
@@ -502,13 +502,13 @@ export const StatementReports = () => {
                     setDateTo(e.target.value);
                     setTaxYearFilterVal((prev) => ({ ...prev, quarter: '' }));
                   }}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-purple-600"
+                  className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-purple-600"
                 />
               </div>
             </div>
 
             {/* Reset */}
-            <div className="flex items-end">
+            <div className="shrink-0">
               <Button
                 variant="outline"
                 size="sm"
